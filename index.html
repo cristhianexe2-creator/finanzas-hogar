@@ -4589,7 +4589,8 @@ Documentos: ${D.map(d => `${(TIPOS_DOC[d.tipo] || d.tipo).replace(/^\S+\s/, "")}
 Garantías: ${G.map(g => `${g.producto} (${g.comercio || ""}) hasta ${fmtDate(g.vence)}${archivosRef("garantia:" + g.id).length ? ", factura guardada" : ""}`).join("; ") || "ninguna"}.
 ## Plata día a día
 ${F ? `Punto más bajo en 30 días: ${money(F.minimo.saldo)} el ${fmtDate(F.minimo.f)}.${F.primerRojo ? " Se quedaría corto el " + fmtDate(F.primerRojo.f) + "." : " No se queda corto."}` : "Falta el saldo de cuentas para calcularlo."}
-${uteTexto()}`;
+${uteTexto()}
+${contextoPuntos()}`;
   } catch (e) { return ""; }
 }
 function reglas14() {
@@ -4597,6 +4598,7 @@ function reglas14() {
 GARANTÍAS: si te pasan la factura de algo con garantía (electrodomésticos, celulares, herramientas, muebles), proponé {"tipo":"garantia","producto":"","comercio":"","fecha":"YYYY-MM-DD","meses":12,"monto":0,"moneda":"UYU|USD"} (si no dice la garantía, usá 12 meses y aclaralo) además del gasto si no estaba cargado.
 FACTURA DE UTE: además de ajustar el precio, proponé SIEMPRE {"tipo":"datos_ute","kwh":0,"potencia":0,"mes":"YYYY-MM"} con el consumo en kWh del período y la potencia contratada en kW que figuran en la factura. En general, de cualquier factura o estado de cuenta sacá vos todos los datos útiles sin preguntarle al usuario.
 DÍA DE COBRO: ${S.data.config.cobro ? textoCobro() + "." : ""} Si dicen otro día de cobro, proponé {"tipo":"dia_cobro","persona":"","habil":2,"max":0} (max = día del mes que no se puede pasar, 0 si no hay).
+PUNTOS: si preguntan en qué gastar o usar los puntos (de Santander o de cualquier programa), usá "Puntos y cómo se pueden usar" y recomendá algo CONCRETO, no una lista de opciones. Criterio: 1) usarlos en algo que IGUAL iban a comprar pronto, así la plata en efectivo queda libre (regalos de Navidad y Reyes en diciembre/enero, útiles y uniforme de Mateo en febrero, un electrodoméstico o algo de la casa que haya que reponer, cosas de "Gastos que se vienen", pasajes si hay viaje); decí cuánta plata en efectivo se ahorran; 2) si el mes viene en rojo, NO completar la diferencia con tarjeta: elegir algo que se pague todo con puntos; 3) primero los puntos que vencen (Pass) y los que valen como plata (BROU como crédito en la tarjeta, BBVA en nafta o restaurantes); 4) no comprar cosas que no necesitan solo porque hay puntos. Aclarale que el catálogo y los precios en puntos los confirme en la web del programa.
 UTE: si preguntan si les conviene otra tarifa de UTE, usá "Tarifa de UTE (análisis)" y recordá lo del Bono Social. PLATA DÍA A DÍA: si preguntan si les alcanza hasta el sueldo o qué día se quedan cortos, usá "Plata día a día".`;
 }
 function desc14(a) {
@@ -4678,6 +4680,24 @@ function avisosDatos() {
     if (F.length) out.push({ tipo: "info", txt: `🧾 Pasale al asesor la factura de este mes de ${F.slice(0, 3).map(f => f.nombre).join(", ")}${F.length > 3 ? " y otras" : ""}: saca solo el monto real${F.some(f => /ute/i.test(f.nombre)) ? " y los kWh" : ""}.` }); }
   if (U.fecha && diasA(U.fecha) < -45 && dia >= 15) { } // ya cubierto por la factura
   return out.slice(0, 2);
+}
+
+// ===================== EN QUÉ CONVIENE USAR LOS PUNTOS =====================
+const CANJE_PUNTOS = {
+  soy: "Tienda Soy Santander (tienda.soysantander.com.uy): electrodomésticos, muebles, tecnología y cientos de productos con entrega a domicilio; Viajes Soy Santander (viajes.soysantander.com.uy): vuelos, hoteles y paquetes. Puede haber canje en comercios adheridos (restaurantes, estaciones Axion, moda): confirmar en soysantander.com.uy. 1 punto = $1. Se puede pagar una parte con puntos y el resto con tarjeta Santander. No vencen si usa una tarjeta Soy Santander al menos una vez cada 12 meses. NO se canjean por plata ni para pagar la tarjeta.",
+  brou: "Crédito en la tarjeta o en la cuenta desde eBROU (1 punto = $1, mínimo 400 puntos y una compra en los últimos 7 días). Es como plata: baja directo lo que hay que pagar.",
+  bbva: "Desde la app BBVA se usan para pagar consumos en cines, restaurantes y estaciones de servicio (1 punto = $1).",
+  pass: "Tienda Passcard: hasta 50% del producto con puntos (1 punto = $1). Vencen a los 12 meses de cada compra: usarlos antes de que venzan.",
+  pronto: "Catálogo de premios de Pronto; los puntos no tienen valor en efectivo."
+};
+function contextoPuntos() {
+  try {
+    const I = puntosInfo(S.data), m = todayKey(), k = S.R.months.indexOf(m), prox = [0, 1, 2].map(i => S.R.proy[k + i]).filter(Boolean);
+    const P = S.data.provisiones && S.data.provisiones.extras ? S.data.provisiones.extras.map(x => `${x.nombre} (mes ${x.mes}, ${money(+x.monto || 0)})`).slice(0, 8).join("; ") : "";
+    return `## Puntos y cómo se pueden usar (hoy)
+${I.map(x => `- ${x.p.nombre}: ≈ ${fmt(x.total, 0)} puntos${x.valor ? " (valen ≈ " + money(x.valor) + ")" : ""}. Cómo se usan: ${CANJE_PUNTOS[x.p.id] || x.p.nota || ""}`).join("\n")}
+Próximos meses: ${prox.map(p => `${E.mesLargo(p.mes)} ${p.J >= 0 ? "verde +" : "ROJO "}${money(p.J)}`).join(", ")}. Gastos que se vienen anotados: ${P || "ninguno"}.`;
+  } catch (e) { return ""; }
 }
 
 // ===================== ARRANQUE Y NAVEGACIÓN =====================
