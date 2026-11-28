@@ -817,7 +817,7 @@ const AV_ICON = { rojo: "🔴", verde: "🟢", naranja: "⚠️", amarillo: "�
 
 // ===================== PANTALLAS =====================
 const NAV = [
-  ["panel", "📊", "Panel"], ["cargar", "➕", "Cargar"], ["gastos", "🧾", "Últimos gastos"], ["progreso", "🏆", "Mi progreso"], ["mesada", "👦", "Mesada de Mateo"], ["plata", "💰", "¿Qué hago con esta plata?"], ["super", "🧾", "Compras con ticket"], ["asesor", "🧭", "Asesor"], ["rescate", "🛟", "Plan rescate"], ["deudas", "🧮", "Plan de deudas"], ["cazador", "🕵️", "Cazador de cargos"], ["provisiones", "🗓️", "Gastos que se vienen"], ["viaje", "✈️", "Viaje"], ["gestiones", "📋", "Gestiones"], ["permitir", "🤔", "¿Me lo puedo permitir?"], ["beneficios", "🎁", "Beneficios y puntos"], ["tarjetas", "💳", "Tarjetas"],
+  ["panel", "📊", "Panel"], ["cargar", "➕", "Cargar"], ["gastos", "🧾", "Últimos gastos"], ["progreso", "🏆", "Mi progreso"], ["mesada", "👦", "Mesada de Mateo"], ["plata", "💰", "¿Qué hago con esta plata?"], ["super", "🧾", "Compras con ticket"], ["diario", "📆", "Plata día a día"], ["docs", "📁", "Documentos y garantías"], ["asesor", "🧭", "Asesor"], ["rescate", "🛟", "Plan rescate"], ["deudas", "🧮", "Plan de deudas"], ["cazador", "🕵️", "Cazador de cargos"], ["provisiones", "🗓️", "Gastos que se vienen"], ["viaje", "✈️", "Viaje"], ["gestiones", "📋", "Gestiones"], ["permitir", "🤔", "¿Me lo puedo permitir?"], ["beneficios", "🎁", "Beneficios y puntos"], ["tarjetas", "💳", "Tarjetas"],
   ["calendario", "📅", "Calendario"], ["proyeccion", "📈", "Proyección"], ["informes", "📑", "Informes"], ["wrapped", "🎁", "Tu 2026"], ["fijos", "🧾", "Gastos fijos"], ["ingresos", "💵", "Ingresos"],
   ["prestamos", "🏦", "Préstamos"], ["ahorro", "🐷", "Ahorro y metas"], ["pendientes", "✅", "Pendientes"], ["config", "⚙️", "Configuración"]
 ];
@@ -852,7 +852,7 @@ function vPanel() {
   <div style="margin-top:16px">${cardHoy()}</div>${cardSemana()}
   <div class="grid g21" style="margin-top:16px">
     <div class="card"><h3>🧭 Consejos del mes <span class="hint"><a href="#" data-go="asesor">Ver el asesor completo →</a></span></h3>
-      <div class="avisos">${(S.mes === todayKey() ? avisosTarjetasHoy(S.data, S.R) : []).concat(S.mes === todayKey() ? interesesAviso() : []).concat(S.mes === todayKey() && typeof avisos9 === "function" ? avisos9() : []).concat(S.mes === todayKey() && typeof avisosSuper === "function" ? avisosSuper() : []).concat(A.avisos).slice(0, 8).map(a => `<div class="msg ${a.tipo}"><span class="e">${AV_ICON[a.tipo]}</span><span>${esc(a.txt)}</span></div>`).join("")}</div></div>
+      <div class="avisos">${(S.mes === todayKey() ? avisosTarjetasHoy(S.data, S.R) : []).concat(S.mes === todayKey() ? interesesAviso() : []).concat(S.mes === todayKey() && typeof avisos9 === "function" ? avisos9() : []).concat(S.mes === todayKey() && typeof avisosDiario === "function" ? avisosDiario().concat(avisosDocs()) : []).concat(S.mes === todayKey() && typeof avisosSuper === "function" ? avisosSuper() : []).concat(A.avisos).slice(0, 8).map(a => `<div class="msg ${a.tipo}"><span class="e">${AV_ICON[a.tipo]}</span><span>${esc(a.txt)}</span></div>`).join("")}</div></div>
     <div class="card"><h3>💸 En qué se va la plata</h3>
       ${dist.map(([n, v, c]) => `<div class="rowbar"><span class="n">${n}</span><span class="v">${money(v)}</span>${barHTML(p.I ? v / p.I : 0, c)}</div>`).join("")}
       ${cuotasPrestamosHTML(S.mes)}
@@ -1467,6 +1467,7 @@ ${typeof contexto11 === "function" ? contexto11() : ""}
 ${typeof contexto12 === "function" ? contexto12() : ""}
 
 ${typeof contexto13 === "function" ? contexto13() : ""}
+${typeof contexto14 === "function" ? contexto14() : ""}
 
 ## Condiciones de las tarjetas (exterior y refinanciación)
 ${typeof condicionesTarjetasTexto === "function" ? condicionesTarjetasTexto() : "-"}
@@ -1497,6 +1498,7 @@ ${typeof reglasIRPF === "function" ? reglasIRPF() : ""}
 ${typeof reglas11 === "function" ? reglas11() : ""}
 ${typeof reglas12 === "function" ? reglas12() : ""}
 ${typeof reglas13 === "function" ? reglas13() : ""}
+${typeof reglas14 === "function" ? reglas14() : ""}
 VIAJES Y COMPRAS EN EL EXTERIOR: usá "Condiciones de las tarjetas". Al elegir tarjeta para una compra en el exterior o en una web en dólares, sumá el recargo de cada tarjeta (una sin recargo puede convenir más). Si preguntan por gastar en un viaje, cuánto les va a costar o si conviene refinanciar en cuotas las compras del exterior, pedí el cálculo con {"respuesta":"","acciones":[],"calculo":{"tipo":"refinanciar","monto":0,"moneda":"USD","tarjeta":"nombre exacto","cuotas":0}} (cuotas 0 = mostrar varias opciones). Recordá: conviene pagar los dólares en dólares, y refinanciar al 6% es mucho más barato que pagar el mínimo.
 TARJETA: SIEMPRE que hablen de una compra que van a hacer (¿me lo puedo permitir?, quiero comprar X, ¿en cuotas o contado?, simulaciones, regalos, viajes), además de responder lo que preguntan, recomendá con qué tarjeta pagarla y por qué (días hasta pagarla, disponible, beneficio del día, puntos, cuánto queda usada). Para eso pedí el cálculo a la app con {"respuesta":"","acciones":[],"calculo":{"tipo":"tarjeta","monto":0,"moneda":"UYU|USD","descripcion":"","categoria":"","cuotas":1}} (si no dicen el monto, estimalo y aclaralo). Si una tarjeta cierra en 1 a 3 días, decilo y sugerí esperar o usar otra. No hace falta para gastos que ya hicieron y están cargando.
 COSTUMBRES: usá "Costumbres" para completar categoría y medio cuando el usuario no los dice. Si en un ticket no se ve el medio de pago pero ese comercio se pagó SIEMPRE con el mismo medio (2 veces o más), usalo, no lo pongas en "faltan" y aclaralo en la respuesta ("lo puse con la X, como siempre").
@@ -1547,6 +1549,7 @@ function actSummary(a) {
   if (typeof desc11 === "function") { const r11 = desc11(a); if (r11) return r11; }
   if (typeof desc12 === "function") { const r12 = desc12(a); if (r12) return r12; }
   if (typeof desc13 === "function") { const r13 = desc13(a); if (r13) return r13; }
+  if (typeof desc14 === "function") { const r14 = desc14(a); if (r14) return r14; }
   const mo = a.moneda === "USD" ? "U$S " : "$ ";
   if (a.tipo === "movimiento") return `${a.tipoMov && a.tipoMov !== "Gasto" ? "💰 " + a.tipoMov : "🧾"} <b>${esc(a.descripcion)}</b> · ${mo}${fmt(+a.monto || 0, 2)} · ${esc(a.medio || "¿medio?")}${a.cuotas > 1 ? " · " + a.cuotas + " cuotas" : ""} · <span class="mut">${fmtDate(a.fecha)}${a.categoria ? " · " + esc(a.categoria) : ""}</span>`;
   if (a.tipo === "compra_tarjeta") return `💳 <b>${esc(a.comercio)}</b> · cuota ${a.cuotaInicial}/${a.cuotas} de ${mo}${fmt(+a.valorCuota || 0, 2)} · ${esc(a.tarjeta)} · <span class="mut">resumen ${a.resumen ? E.mesCorto(a.resumen) : "?"}</span>`;
@@ -1693,6 +1696,7 @@ function aplicarAccion(a) {
   if (typeof aplicar11 === "function") { const r11 = aplicar11(a); if (r11 !== undefined) return r11; }
   if (typeof aplicar12 === "function") { const r12 = aplicar12(a); if (r12 !== undefined) return r12; }
   if (typeof aplicar13 === "function") { const r13 = aplicar13(a); if (r13 !== undefined) return r13; }
+  if (typeof aplicar14 === "function") { const r14 = aplicar14(a); if (r14 !== undefined) return r14; }
   if (a.tipo === "movimiento") {
     const isC = L.isCard(a.medio);
     d.movimientos.unshift({ fecha: a.fecha || todayISO(), tipo: a.tipoMov || "Gasto", descripcion: a.descripcion || "Sin descripción", categoria: a.categoria || null, persona: a.persona || (S.user ? S.user.nombre : d.config.personas[0]), moneda: a.moneda || "UYU", monto: +a.monto, medio: a.medio, cuotas: isC ? (+a.cuotas || 1) : null });
@@ -4395,11 +4399,226 @@ function reglas13() { return reglasPlata() + "\n" + reglasSuper(); }
 function desc13(a) { return descTicket(a); }
 function aplicar13(a) { return aplicarTicket(a); }
 
+// ===================== ARCHIVOS GENÉRICOS (fotos y PDFs de documentos, garantías…) =====================
+const archivosRef = ref => (S.archivos || []).filter(a => a.ref === ref);
+function archivosHTML(ref, etiqueta) {
+  const A = archivosRef(ref);
+  return `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px">${A.map(a => `<span class="tag" style="display:inline-flex;gap:6px;align-items:center"><a href="#" data-arver="${esc(a.id)}">📄 ${esc(a.titulo || a.nombre || "archivo")}</a><a href="#" data-ardel="${esc(a.id)}" title="Quitar" style="text-decoration:none">✕</a></span>`).join("")}
+    <label class="btn sm" style="cursor:pointer">📎 ${esc(etiqueta || "Agregar foto o PDF")}<input type="file" accept="image/*,application/pdf" multiple data-arsub="${esc(ref)}" style="display:none"></label></div>`;
+}
+function bindArchivos(r, onSub) {
+  r.querySelectorAll("[data-arver]").forEach(a => a.onclick = ev => { ev.preventDefault(); abrirArchivo(a.dataset.arver); });
+  r.querySelectorAll("[data-ardel]").forEach(a => a.onclick = async ev => { ev.preventDefault(); if (!confirm("¿Quitar este archivo?")) return; try { await borrarArchivo(a.dataset.ardel); render(); } catch (e) { toast(e.message); } });
+  r.querySelectorAll("[data-arsub]").forEach(inp => inp.onchange = async () => {
+    const fs = [...inp.files]; if (!fs.length) return;
+    try { toast("Guardando…"); let n = 0; for (const f of fs.slice(0, 6)) { const adj = await fileToAdj(f); await guardarArchivo(adj, { tipo: inp.dataset.arsub.split(":")[0], ref: inp.dataset.arsub, titulo: fs.length > 1 ? (++n === 1 ? "Frente" : n === 2 ? "Dorso" : "Hoja " + n) : (f.name || "archivo") }); } toast("📄 Guardado"); onSub && onSub(); render(); } catch (e) { toast("No pude guardarlo: " + e.message); }
+  });
+}
+async function guardarAdjuntosEn(ref, titulo) {
+  const fs = (S._ultAdj || []).filter(x => /pdf|image/.test(x.mime || "")); if (!fs.length || archivosRef(ref).length) return 0;
+  let n = 0; for (const f of fs) { try { await guardarArchivo(f, { tipo: ref.split(":")[0], ref, titulo: fs.length > 1 ? `${titulo} (${++n})` : titulo }); } catch (e) { toast("No pude guardar el archivo: " + e.message); return n; } }
+  try { renderSuave(); } catch (e) { render(); } return n;
+}
+
+// ===================== DOCUMENTOS Y VENCIMIENTOS =====================
+const TIPOS_DOC = { cedula: "🪪 Cédula", pasaporte: "🛂 Pasaporte", libreta: "🚗 Libreta de conducir", carne_salud: "🩺 Carné de salud", soa: "🚙 SOA del auto", patente: "🚙 Patente", revision: "🔧 Revisión técnica", tarjeta_auto: "🚙 Libreta de propiedad del auto", otro: "📄 Otro" };
+const docs = () => (S.data.documentos = S.data.documentos || []);
+const diasA = f => f ? Math.round((new Date(f + "T12:00") - new Date(todayISO() + "T12:00")) / 864e5) : null;
+function docProvision(d) {
+  if (!(+d.costo > 0) || !d.vence) return; const P = S.data.provisiones = S.data.provisiones || { juntado: {}, extras: [] }; P.extras = P.extras || [];
+  const nombre = `Renovar ${(TIPOS_DOC[d.tipo] || d.tipo).replace(/^\S+\s/, "").toLowerCase()} (${d.persona || ""})`, mes = +d.vence.slice(5, 7);
+  const i = P.extras.findIndex(x => x.doc === d.id), x = { nombre, mes, monto: +d.costo, doc: d.id };
+  if (i >= 0) P.extras[i] = x; else P.extras.push(x);
+}
+function avisosDocs() {
+  const out = [];
+  docs().forEach(d => { const n = diasA(d.vence); if (n === null) return; const nom = `${TIPOS_DOC[d.tipo] || d.tipo} de ${d.persona || "?"}`;
+    if (n < 0) out.push({ tipo: "rojo", txt: `${nom}: VENCIDO desde el ${fmtDate(d.vence)}.` }); else if (n <= 60) out.push({ tipo: n <= 15 ? "naranja" : "amarillo", txt: `${nom} vence el ${fmtDate(d.vence)} (en ${n} días).${+d.costo ? " Renovarlo cuesta ≈ " + money(+d.costo) + "." : ""}` }); });
+  garantias().forEach(g => { const n = diasA(g.vence); if (n !== null && n >= 0 && n <= 30) out.push({ tipo: "amarillo", txt: `🧾 La garantía de ${g.producto} vence el ${fmtDate(g.vence)} (en ${n} días). Si anda mal, reclamá antes.` }); });
+  return out;
+}
+
+// ===================== GARANTÍAS =====================
+const garantias = () => (S.data.garantias = S.data.garantias || []);
+function venceGarantia(fecha, meses) { const d = new Date((fecha || todayISO()) + "T12:00"); d.setMonth(d.getMonth() + (+meses || 12)); return fechaLocal(d); }
+
+// ===================== PANTALLA: DOCUMENTOS Y GARANTÍAS =====================
+function vDocs() {
+  const D = docs().slice().sort((a, b) => (a.vence || "9999").localeCompare(b.vence || "9999")), G = garantias().slice().sort((a, b) => (a.vence || "").localeCompare(b.vence || ""));
+  const pers = (S.data.config.personas || ["Cristhian", "Melyna", "Mateo"]);
+  const estado = n => n === null ? `<span class="pill">sin fecha</span>` : n < 0 ? `<span class="pill red">vencido</span>` : n <= 60 ? `<span class="pill amber">vence en ${n} días</span>` : `<span class="pill green">vigente</span>`;
+  return header("📁 Documentos y garantías", "Cédulas, pasaportes, libreta, papeles del auto y garantías: con foto de respaldo para ver o imprimir, y aviso antes de que venzan.", false) + `
+  <div class="msg info"><span class="e">🔒</span><span>Las fotos se guardan en la nube del hogar: solo las ven las cuentas de la familia. Para imprimir, tocá el archivo y usá imprimir del celular o la PC.</span></div>
+  <div class="card" style="margin-top:12px"><h3>🪪 Documentos</h3>
+    ${D.map(d => `<div style="border-bottom:1px solid var(--line);padding:8px 0"><div class="rowbar"><span class="n"><b>${TIPOS_DOC[d.tipo] || esc(d.tipo)}</b> · ${esc(d.persona || "")}${d.nota ? ` <span class="tiny mut">${esc(d.nota)}</span>` : ""}</span><span class="v">${d.vence ? fmtDate(d.vence) : "—"} ${estado(diasA(d.vence))}</span></div>
+      ${archivosHTML("doc:" + d.id, "Foto (frente y dorso)")}<div class="tiny" style="margin-top:4px"><a href="#" data-docdel="${esc(d.id)}">Quitar documento</a></div></div>`).join("") || `<div class="small mut">Todavía no cargaste documentos.</div>`}
+    <div class="grid g4" style="margin-top:10px;gap:8px">
+      <label class="small">Documento<select id="dcT">${Object.entries(TIPOS_DOC).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label>
+      <label class="small">De quién<select id="dcP">${pers.map(p => `<option>${esc(p)}</option>`).join("")}<option>Auto</option></select></label>
+      <label class="small">Vence<input id="dcV" type="date"></label>
+      <label class="small">Costo de renovarlo (opcional)<input id="dcC" type="number" placeholder="$"></label></div>
+    <button class="btn pri" id="dcAdd" style="margin-top:8px">➕ Agregar documento</button> <span class="tiny mut">después le agregás la foto. También podés mandarle la foto al asesor: <i>"esta es la cédula de Mateo"</i>.</span></div>
+  <div class="card" style="margin-top:16px"><h3>🧾 Garantías</h3>
+    ${G.map(g => `<div style="border-bottom:1px solid var(--line);padding:8px 0"><div class="rowbar"><span class="n"><b>${esc(g.producto)}</b> <span class="tiny mut">${esc(g.comercio || "")} · comprado ${fmtDate(g.fecha)}${+g.monto ? " · " + (g.moneda === "USD" ? usd(+g.monto) : money(+g.monto)) : ""}</span></span><span class="v">hasta ${fmtDate(g.vence)} ${estado(diasA(g.vence))}</span></div>
+      ${archivosHTML("garantia:" + g.id, "Factura / garantía")}<div class="tiny" style="margin-top:4px"><a href="#" data-gardel="${esc(g.id)}">Quitar</a></div></div>`).join("") || `<div class="small mut">Sin garantías cargadas. Cuando compres algo con garantía, pasale la factura al asesor.</div>`}
+    <div class="grid g4" style="margin-top:10px;gap:8px">
+      <label class="small">Producto<input id="gaP" placeholder="ej. Heladera Samsung"></label><label class="small">Comercio<input id="gaC" placeholder="opcional"></label>
+      <label class="small">Fecha de compra<input id="gaF" type="date" value="${todayISO()}"></label><label class="small">Garantía (meses)<input id="gaM" type="number" value="12"></label></div>
+    <button class="btn pri" id="gaAdd" style="margin-top:8px">➕ Agregar garantía</button></div>`;
+}
+function bindDocs(r) {
+  const q = s => r.querySelector(s); bindArchivos(r);
+  q("#dcAdd") && (q("#dcAdd").onclick = () => { const d = { id: "d" + Date.now().toString(36), tipo: q("#dcT").value, persona: q("#dcP").value, vence: q("#dcV").value || "", costo: +q("#dcC").value || 0 }; docs().push(d); docProvision(d); commit("Documento agregado"); });
+  q("#gaAdd") && (q("#gaAdd").onclick = () => { const p = q("#gaP").value.trim(); if (!p) return toast("Poné el producto"); const f = q("#gaF").value || todayISO(), m = +q("#gaM").value || 12; garantias().push({ id: "g" + Date.now().toString(36), producto: p, comercio: q("#gaC").value, fecha: f, meses: m, vence: venceGarantia(f, m) }); commit("Garantía agregada"); });
+  r.querySelectorAll("[data-docdel]").forEach(a => a.onclick = ev => { ev.preventDefault(); if (!confirm("¿Quitar este documento? (las fotos también)")) return; const id = a.dataset.docdel; archivosRef("doc:" + id).forEach(x => borrarArchivo(x.id)); S.data.documentos = docs().filter(d => d.id !== id); const P = S.data.provisiones; if (P && P.extras) P.extras = P.extras.filter(x => x.doc !== id); commit("Documento quitado"); });
+  r.querySelectorAll("[data-gardel]").forEach(a => a.onclick = ev => { ev.preventDefault(); if (!confirm("¿Quitar esta garantía?")) return; const id = a.dataset.gardel; archivosRef("garantia:" + id).forEach(x => borrarArchivo(x.id)); S.data.garantias = garantias().filter(g => g.id !== id); commit("Garantía quitada"); });
+}
+
+// ===================== UTE: ¿CONVIENE DOBLE O TRIPLE HORARIO? =====================
+const UTE26 = { simple: { e: [[100, 6.744], [500, 8.452], [Infinity, 10.54]], fijo: 324.9 }, doble: { punta: 12.034, fuera: 4.771, fijo: 488.0 }, triple: { valle: 2.443, llano: 5.172, punta: 12.034, fijo: 488.0 }, potencia: 83.2, potMinHoraria: 3.5, iva: 0.22 };
+function cfgUTE() { return (S.data.config.ute = Object.assign({ kwh: 500, potencia: 2.2, punta: 25, valle: 30 }, S.data.config.ute || {})); }
+function uteCalc(o) {
+  o = Object.assign({}, cfgUTE(), o || {}); const k = +o.kwh || 0, P = (+o.punta || 0) / 100, V = (+o.valle || 0) / 100, T = UTE26;
+  let e = 0, rest = k; for (const [tope, pr] of T.simple.e) { const x = Math.min(rest, tope); e += x * pr; rest -= x; if (rest <= 0) break; }
+  const potH = Math.max(+o.potencia || 0, T.potMinHoraria), iva = x => x * (1 + T.iva);
+  const simple = iva(e + T.simple.fijo + (+o.potencia || 0) * T.potencia);
+  const doble = iva(k * (P * T.doble.punta + (1 - P) * T.doble.fuera) + T.doble.fijo + potH * T.potencia);
+  const triple = iva(k * (P * T.triple.punta + V * T.triple.valle + Math.max(0, 1 - P - V) * T.triple.llano) + T.triple.fijo + potH * T.potencia);
+  return { simple, doble, triple, potH, subePot: potH > (+o.potencia || 0), o };
+}
+function uteTexto() {
+  const u = uteCalc(), o = u.o;
+  return `## Tarifa de UTE (análisis)
+Consumo ${o.kwh} kWh/mes, potencia contratada ${o.potencia} kW, tarifa actual Residencial Simple. Estimado sin descuentos (con IVA): simple ${money(u.simple)}, doble horario ${money(u.doble)} (con ${o.punta}% del consumo en horas punta), triple horario ${money(u.triple)} (con ${o.valle}% de 00 a 07 h). ${u.subePot ? `Para doble/triple hay que contratar al menos ${u.potH} kW.` : ""} OJO: tiene Bono Social en la tarifa simple; antes de cambiar hay que confirmar con UTE si lo mantiene. La elección de horas punta se mantiene 12 meses. Precios de energía 2026 sin IVA: simple 6,744 / 8,452 / 10,54 $/kWh; doble punta 12,034 y fuera de punta 4,771; triple valle 2,443, llano 5,172, punta 12,034.`;
+}
+function uteHTML() {
+  const u = uteCalc(), o = u.o, best = [["Simple (la actual)", u.simple], ["Doble horario", u.doble], ["Triple horario", u.triple]].sort((a, b) => a[1] - b[1])[0];
+  const fila = (n, v) => `<div class="rowbar"><span class="n">${n}${best[0] === n ? " ⭐" : ""}</span><span class="v ${v < u.simple - 1 ? "pos" : ""}">${money(v)}${v < u.simple - 1 ? ` <span class="tiny">(−${money(u.simple - v)})</span>` : ""}</span></div>`;
+  return `<div class="card" style="margin-top:16px"><h3>⚡ ¿Te conviene otra tarifa de UTE? <span class="hint">precios 2026</span></h3>
+    <div class="grid g4" style="gap:8px"><label class="small">kWh por mes<input id="utK" type="number" value="${o.kwh}"></label><label class="small">Potencia contratada (kW)<input id="utPo" type="number" step="0.1" value="${o.potencia}"></label>
+      <label class="small">% del consumo de 17 a 23 h (lun-vie)<input id="utP" type="number" value="${o.punta}"></label><label class="small">% de 00 a 07 h<input id="utV" type="number" value="${o.valle}"></label></div>
+    <div style="margin-top:10px">${fila("Simple (la actual)", u.simple)}${fila("Doble horario", u.doble)}${fila("Triple horario", u.triple)}</div>
+    <div class="tiny mut" style="margin-top:6px">Factura estimada por mes con IVA, <b>sin</b> el Bono Social ni otros descuentos. ${u.subePot ? `Doble y triple piden al menos ${u.potH} kW contratados (ya incluido en la cuenta). ` : ""}Para que convenga, lo que más consume (termotanque, lavarropas, secadora, cargar el auto) tiene que usarse fuera de 17–23 h, idealmente de noche. <b>Antes de cambiar, preguntá en UTE (0800 1930) si mantenés el Bono Social</b>: si lo perdés, puede no convenir. La elección se mantiene 12 meses.</div></div>`;
+}
+function bindUTE(r) { ["utK", "utPo", "utP", "utV"].forEach(id => { const el = r.querySelector("#" + id); if (el) el.onchange = () => { const c = cfgUTE(); c.kwh = +r.querySelector("#utK").value || 0; c.potencia = +r.querySelector("#utPo").value || 0; c.punta = +r.querySelector("#utP").value || 0; c.valle = +r.querySelector("#utV").value || 0; commit("Datos de UTE"); }; }); }
+
+// ===================== PLATA DÍA A DÍA =====================
+// Gasto diario que sale de la cuenta/efectivo (sin tarjeta, que ya entra por el resumen; sin lo que cubre un fijo "presupuesto")
+function gastoDiarioEfectivo() {
+  const c = cfgProg(); if (+c.porDia >= 0 && c.porDia !== undefined && c.porDia !== null && c.porDia !== "") return +c.porDia;
+  const presu = S.data.fijos.some(f => /presupuesto|surtido/i.test(f.nombre) && !L.isCard(f.medio)), m1 = E.addM(todayKey(), -1), m2 = E.addM(todayKey(), -2);
+  const t = todasCompras(true).filter(x => (x.fecha.slice(0, 7) === m1 || x.fecha.slice(0, 7) === m2) && !L.isCard(x.medio) && !(presu && /super|comida|almac|carnic|feria/i.test(x.cat)));
+  const ms = new Set(t.map(x => x.fecha.slice(0, 7))).size || 1; return Math.round(t.reduce((a, x) => a + x.v, 0) / ms / 30);
+}
+function diaDe(x, def) { const d = +x.dia || (x.proxima ? +String(x.proxima).slice(8, 10) : 0); return d >= 1 && d <= 31 ? d : def; }
+function flujoDiario(dias) {
+  dias = dias || 45; const c = cfgProg(); if (c.saldo === null || c.saldo === "") return null;
+  const hoy = new Date(todayISO() + "T12:00"), ev = [], add = (f, n, v, t) => ev.push({ f, n, v, t });
+  const meses = [todayKey(), E.addM(todayKey(), 1), E.addM(todayKey(), 2)];
+  meses.forEach(m => {
+        S.data.ingresos.forEach(ig => { const v = uyuEq(ig.moneda, E.ingresoMonto(ig, m, S.data)); if (!(v > 0)) return; add(m + "-" + String(diaDe(ig, /cristhian/i.test(ig.nombre + (ig.persona || "")) ? 3 : 1)).padStart(2, "0"), ig.nombre, v, "in"); });
+    S.data.fijos.forEach(f => { if (L.isCard(f.medio)) return; const v = E.fijoMonto(f, m, S.data, S.R.movs); if (v > 0) add(m + "-" + String(diaDe(f, 10)).padStart(2, "0"), f.nombre, -uyuEq(f.moneda, v), "fijo"); });
+    S.data.prestamos.forEach(pr => { if (/tarjeta|sueldo|retenci/i.test(pr.forma || "")) return; const o = S.R.prestamos.find(x => x.p === pr); if (!o || !o.i.ok || (o.i.primera && m < o.i.primera) || (o.i.ultima && m > o.i.ultima)) return; add(m + "-" + String(diaDe(pr, 5)).padStart(2, "0"), pr.nombre, -(+pr.cuota || 0) * (o.i.factor || 1), "prest"); });
+  });
+  const TC = +S.data.config.tc || 40;
+  S.R.cards.forEach(ci => (ci.res || []).forEach(o => { const s = (o.saldoUYU || 0) + (o.saldoUSD || 0) * TC; if (s < 1) return; const f = new Date(o.vence).toISOString().slice(0, 10); add(f, "Tarjeta " + ci.card.nombre, -s, "tarj"); }));
+  const porDia = gastoDiarioEfectivo();
+  let saldo = +c.saldo; const serie = [], hoyISO = todayISO(); let primerRojo = null;
+  for (let i = 0; i <= dias; i++) {
+    const d = new Date(hoy); d.setDate(d.getDate() + i); const f = fechaLocal(d);
+    const delDia = ev.filter(e => e.f === f && e.f >= hoyISO); delDia.forEach(e => saldo += e.v);
+    if (i > 0) saldo -= porDia;
+    serie.push({ f, saldo, ev: delDia }); if (saldo < 0 && !primerRojo) primerRojo = { f, saldo };
+  }
+  return { serie, primerRojo, porDia, minimo: serie.reduce((m, x) => x.saldo < m.saldo ? x : m, serie[0]) };
+}
+function vDiario() {
+  const F = flujoDiario(45), c = cfgProg();
+  if (!F) return header("📆 Plata día a día", "Cuánto vas a tener cada día hasta el próximo sueldo.", false) + `<div class="card"><div class="small">Para calcularlo necesito saber cuánta plata tenés hoy entre cuentas y efectivo.</div><div style="margin-top:8px;display:flex;gap:8px"><input id="ddS" type="number" placeholder="$" style="width:140px"><button class="btn pri" id="ddOk">Guardar</button></div></div>`;
+  const conEv = F.serie.filter(x => x.ev.length);
+  return header("📆 Plata día a día", "Saldo estimado de cuentas y efectivo cada día: sueldos, débitos, tarjetas, cuotas y el gasto diario promedio.", false) + `
+  <div class="grid g3"><div class="card kpi k-blue"><div class="lab">💵 Hoy tenés</div><div class="val">${money(+c.saldo)}</div><div class="foot">${c.saldoFecha ? "cargado el " + fmtDate(c.saldoFecha) : ""}${c.saldoFecha && diasA(c.saldoFecha) < -7 ? " ⚠️ actualizalo" : ""}</div></div>
+    <div class="card kpi ${F.minimo.saldo < 0 ? "k-red" : "k-green"}"><div class="lab">📉 Punto más bajo</div><div class="val">${money(F.minimo.saldo)}</div><div class="foot">el ${fmtDate(F.minimo.f)}</div></div>
+    <div class="card kpi ${F.primerRojo ? "k-red" : "k-green"}"><div class="lab">${F.primerRojo ? "🔴 Te quedás corto" : "🟢 No te quedás corto"}</div><div class="val">${F.primerRojo ? fmtDate(F.primerRojo.f) : "—"}</div><div class="foot">${F.primerRojo ? "faltarían " + money(-F.primerRojo.saldo) : "en los próximos 45 días"}</div></div></div>
+  <div class="card" style="margin-top:16px">${svgLines(F.serie.map((x, i) => i % 5 === 0 ? x.f.slice(8) + "/" + x.f.slice(5, 7) : ""), [{ name: "Saldo estimado", values: F.serie.map(x => Math.round(x.saldo)), color: "#2563EB", w: 3 }, { name: "Cero", values: F.serie.map(() => 0), color: "#DC2626", dash: true }], { h: 200 })}
+    <div class="small" style="margin-top:6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">Gasto del día a día en efectivo o débito: <input id="ddPD" type="number" value="${Math.round(F.porDia)}" style="width:100px"> por día <span class="tiny mut">(las compras con tarjeta ya entran cuando vence el resumen)</span></div>
+    <div class="tiny mut" style="margin-top:4px">Saldo de hoy: <a href="#" id="ddEd">cambiar</a>. Si un día figura un sueldo antes de tiempo, cargá el "Día" de cobro en Ingresos; lo mismo con el día de débito de cada gasto fijo.</div></div>
+  <div class="card" style="margin-top:16px"><h3>Movimientos que vienen</h3>${conEv.map(x => `<div style="padding:6px 0;border-bottom:1px solid var(--line)"><div class="rowbar"><span class="n"><b>${fmtDate(x.f)}</b></span><span class="v ${x.saldo < 0 ? "neg" : ""}">queda ${money(x.saldo)}</span></div>${x.ev.map(e => `<div class="rowbar tiny"><span class="n">${e.t === "in" ? "💵" : e.t === "tarj" ? "💳" : e.t === "prest" ? "🏦" : "🧾"} ${esc(e.n)}</span><span class="v ${e.v > 0 ? "pos" : "neg"}">${e.v > 0 ? "+" : ""}${money(e.v)}</span></div>`).join("")}</div>`).join("") || `<div class="small mut">Nada en las próximas semanas.</div>`}</div>`;
+}
+function bindDiario(r) {
+  const b = r.querySelector("#ddOk"); if (b) b.onclick = () => { const c = cfgProg(); c.saldo = +r.querySelector("#ddS").value || 0; c.saldoFecha = todayISO(); commit("Saldo guardado"); };
+  const pd = r.querySelector("#ddPD"); if (pd) pd.onchange = () => { cfgProg().porDia = pd.value === "" ? null : +pd.value; commit("Gasto diario"); };
+  const ed = r.querySelector("#ddEd"); if (ed) ed.onclick = ev => { ev.preventDefault(); const v = prompt("¿Cuánta plata tenés hoy entre cuentas y efectivo?", cfgProg().saldo); if (v !== null && v !== "") { const c = cfgProg(); c.saldo = +v || 0; c.saldoFecha = todayISO(); commit("Saldo guardado"); } };
+}
+function avisosDiario() { try { const F = flujoDiario(15); return F && F.primerRojo ? [{ tipo: "rojo", txt: `📆 El ${fmtDate(F.primerRojo.f)} te quedarías corto en ${money(-F.primerRojo.saldo)} (según el saldo que cargaste). Mirá "Plata día a día".` }] : []; } catch (e) { return []; } }
+
+// ===================== PARTE DEL MES (se muestra al abrir la app el mes siguiente) =====================
+function parteMes(m) {
+  const k = S.R.months.indexOf(m), p = S.R.proy[k] || {}, cats = {};
+  todasCompras(true).filter(c => c.fecha.slice(0, 7) === m).forEach(c => cats[c.cat || "Otros"] = (cats[c.cat || "Otros"] || 0) + c.v);
+  const H = S.data.progresoHist || {}, a = H[m], b = H[E.addM(m, -1)], L = Object.entries(S.data.logros || {}).filter(([k2, f]) => !k2.startsWith("_") && String(f).slice(0, 7) === m).map(([k2]) => (desafios().find(x => x.id === k2) || {}).t).filter(Boolean);
+  const sig = S.R.proy[k + 1] || {};
+  return { m, B: p.D || 0, I: p.I || 0, J: p.J || 0, top: Object.entries(cats).sort((x, y) => y[1] - x[1]).slice(0, 4), deuda: a && b ? b.d - a.d : null, logros: L, sigJ: sig.J, sigMes: sig.mes };
+}
+function chequearParte() {
+  if (!S.data || !S.R) return; const c = S.data.config, hoyM = todayKey(), ant = E.addM(hoyM, -1);
+  if (!c.ultimoParte) { c.ultimoParte = ant; save(); return; }
+  if (c.ultimoParte >= ant || document.querySelector(".parte-bg")) return;
+  const P = parteMes(ant); c.ultimoParte = ant; save();
+  const bg = document.createElement("div"); bg.className = "modal-bg parte-bg";
+  bg.innerHTML = `<div class="modal" style="max-width:460px"><h2 style="margin:0 0 6px">📰 Tu parte de ${E.mesLargo(ant)}</h2>
+    <div class="rowbar"><span class="n">💵 Entró</span><span class="v">${money(P.B)}</span></div><div class="rowbar"><span class="n">💸 Salió</span><span class="v">${money(P.I)}</span></div>
+    <div class="rowbar"><span class="n"><b>${P.J >= 0 ? "🟢 Te sobró" : "🔴 Te faltó"}</b></span><span class="v ${P.J >= 0 ? "pos" : "neg"}"><b>${money(Math.abs(P.J))}</b></span></div>
+    ${P.top.length ? `<div class="small" style="margin-top:8px"><b>Compras donde más se fue:</b> ${P.top.map(([k, v]) => esc(k) + " " + money(v)).join(" · ")}</div>` : ""}
+    ${P.deuda !== null ? `<div class="small" style="margin-top:6px">${P.deuda > 0 ? "📉 La deuda bajó " + money(P.deuda) : "📈 La deuda subió " + money(-P.deuda)}</div>` : ""}
+    ${P.logros.length ? `<div class="small" style="margin-top:6px">🏅 Logros: ${P.logros.map(esc).join(", ")}</div>` : ""}
+    ${P.sigMes ? `<div class="small" style="margin-top:6px">🔮 ${E.mesLargo(P.sigMes)} viene ${P.sigJ >= 0 ? "en verde (+" + money(P.sigJ) + ")" : "en rojo (" + money(P.sigJ) + ")"}.</div>` : ""}
+    <div style="text-align:right;margin-top:12px"><button class="btn pri" id="parteOk">Listo</button></div></div>`;
+  document.body.appendChild(bg); bg.querySelector("#parteOk").onclick = () => bg.remove();
+  try { if ("Notification" in window && Notification.permission === "granted" && navigator.serviceWorker) navigator.serviceWorker.ready.then(r => r.showNotification("📰 Tu parte de " + E.mesLargo(ant), { body: `${P.J >= 0 ? "Te sobró" : "Te faltó"} ${money(Math.abs(P.J))}. Tocá para ver el detalle.`, icon: "icon-192.png", tag: "parte" })); } catch (e) { }
+}
+
+// ===================== ASESOR =====================
+function contexto14() {
+  try {
+    const D = docs(), G = garantias(), F = flujoDiario(30);
+    return `## Documentos y garantías
+Documentos: ${D.map(d => `${(TIPOS_DOC[d.tipo] || d.tipo).replace(/^\S+\s/, "")} de ${d.persona}: vence ${d.vence ? fmtDate(d.vence) : "?"}${archivosRef("doc:" + d.id).length ? " (foto guardada)" : " (sin foto)"}`).join("; ") || "ninguno cargado"}.
+Garantías: ${G.map(g => `${g.producto} (${g.comercio || ""}) hasta ${fmtDate(g.vence)}${archivosRef("garantia:" + g.id).length ? ", factura guardada" : ""}`).join("; ") || "ninguna"}.
+## Plata día a día
+${F ? `Punto más bajo en 30 días: ${money(F.minimo.saldo)} el ${fmtDate(F.minimo.f)}.${F.primerRojo ? " Se quedaría corto el " + fmtDate(F.primerRojo.f) + "." : " No se queda corto."}` : "Falta el saldo de cuentas para calcularlo."}
+${uteTexto()}`;
+  } catch (e) { return ""; }
+}
+function reglas14() {
+  return `DOCUMENTOS: si te pasan la foto de una cédula, pasaporte, libreta de conducir, carné de salud, SOA, patente o revisión técnica, proponé {"tipo":"documento","tipoDoc":"${Object.keys(TIPOS_DOC).join("|")}","persona":"Cristhian|Melyna|Mateo|Auto","vence":"YYYY-MM-DD","costo":0}: la foto se guarda sola como respaldo para imprimir. NO repitas en tu respuesta el número de documento ni datos personales del documento; solo tipo, de quién y vencimiento. Si preguntan dónde está una copia, es en "Documentos y garantías".
+GARANTÍAS: si te pasan la factura de algo con garantía (electrodomésticos, celulares, herramientas, muebles), proponé {"tipo":"garantia","producto":"","comercio":"","fecha":"YYYY-MM-DD","meses":12,"monto":0,"moneda":"UYU|USD"} (si no dice la garantía, usá 12 meses y aclaralo) además del gasto si no estaba cargado.
+UTE: si preguntan si les conviene otra tarifa de UTE, usá "Tarifa de UTE (análisis)" y recordá lo del Bono Social. PLATA DÍA A DÍA: si preguntan si les alcanza hasta el sueldo o qué día se quedan cortos, usá "Plata día a día".`;
+}
+function desc14(a) {
+  if (a.tipo === "documento") return `${TIPOS_DOC[a.tipoDoc] || "📄 Documento"} de <b>${esc(a.persona || "?")}</b>${a.vence ? " · vence " + fmtDate(a.vence) : ""}${+a.costo ? " · renovar ≈ " + money(+a.costo) : ""} <span class="tiny mut">(se guarda la foto como respaldo)</span>`;
+  if (a.tipo === "garantia") return `🧾 Garantía: <b>${esc(a.producto || "")}</b>${a.comercio ? " · " + esc(a.comercio) : ""} · comprado ${fmtDate(a.fecha || todayISO())} · ${+a.meses || 12} meses (hasta ${fmtDate(venceGarantia(a.fecha, a.meses))}) <span class="tiny mut">(se guarda la factura)</span>`;
+  return null;
+}
+function aplicar14(a) {
+  if (a.tipo === "documento") {
+    const L = docs(); let d = L.find(x => x.tipo === a.tipoDoc && x.persona === a.persona);
+    if (!d) { d = { id: "d" + Date.now().toString(36), tipo: TIPOS_DOC[a.tipoDoc] ? a.tipoDoc : "otro", persona: a.persona || "" }; L.push(d); }
+    if (a.vence) d.vence = a.vence; if (+a.costo) d.costo = +a.costo; docProvision(d);
+    setTimeout(() => guardarAdjuntosEn("doc:" + d.id, (TIPOS_DOC[d.tipo] || "Documento").replace(/^\S+\s/, "")), 300); return true;
+  }
+  if (a.tipo === "garantia") {
+    const g = { id: "g" + Date.now().toString(36), producto: a.producto || "Producto", comercio: a.comercio || "", fecha: a.fecha || todayISO(), meses: +a.meses || 12, monto: +a.monto || 0, moneda: a.moneda || "UYU" }; g.vence = venceGarantia(g.fecha, g.meses); garantias().push(g);
+    setTimeout(() => guardarAdjuntosEn("garantia:" + g.id, "Factura " + g.producto), 300); return true;
+  }
+  return undefined;
+}
+
 // ===================== ARRANQUE Y NAVEGACIÓN =====================
 const VIEWS = {
-  panel: [() => { tickProgreso(); let h = vPanel(); const j = h.indexOf('<div id="pushNudge">'); if (j > 0) h = h.slice(0, j) + hoyGastarHTML() + h.slice(j); const i = h.indexOf('<div class="grid g21"'); S._logroNuevo = null; return i > 0 ? h.slice(0, i) + ultimosPanelHTML() + h.slice(i) : h + ultimosPanelHTML(); }, (r) => { bindExtra(r); bindMetas(r); bindRitmo(r); bindAlcanciaPanel(r); }], gastos: [vGastos, bindGastos], cargar: [vCargar, (r) => { bindCargar(r); bindCostumbres(r); }], asesor: [() => vAsesor() + saludHTML() + suscripcionesHTML() + interesesHTML(), (r) => { bindAsesor(r); bindSuscripciones(r); }], rescate: [() => vRescate() + `<div class="card" style="margin-top:16px"><h3>🧮 ¿Y las deudas?</h3><div class="small">Qué pagar primero, cuándo quedan libres y si conviene un préstamo para ordenar todo: <a href="#" data-go="deudas"><b>Plan de deudas →</b></a></div></div>`, bindRescate], deudas: [vDeudas, bindDeudas], calendario: [() => vCalendario() + debitosHTML(), bindCalendario], wrapped: [vWrapped, bindWrapped], tarjetas: [() => vTarjetas() + (typeof parcialHTML === "function" ? parcialHTML() : ""), (r) => { bindTarjetas(r); typeof bindParcial === "function" && bindParcial(r); }], provisiones: [vProvisiones, bindProvisiones], viaje: [vViaje, bindViaje], gestiones: [vGestiones, bindGestiones], progreso: [vProgreso, bindProgreso], mesada: [vMesada, bindMesada], plata: [vPlata, bindPlata], super: [vSuper, bindSuper], proyeccion: [vProyeccion],
+  panel: [() => { tickProgreso(); let h = vPanel(); const j = h.indexOf('<div id="pushNudge">'); if (j > 0) h = h.slice(0, j) + hoyGastarHTML() + h.slice(j); const i = h.indexOf('<div class="grid g21"'); S._logroNuevo = null; return i > 0 ? h.slice(0, i) + ultimosPanelHTML() + h.slice(i) : h + ultimosPanelHTML(); }, (r) => { bindExtra(r); bindMetas(r); bindRitmo(r); bindAlcanciaPanel(r); }], gastos: [vGastos, bindGastos], cargar: [vCargar, (r) => { bindCargar(r); bindCostumbres(r); }], asesor: [() => vAsesor() + saludHTML() + suscripcionesHTML() + interesesHTML(), (r) => { bindAsesor(r); bindSuscripciones(r); }], rescate: [() => vRescate() + `<div class="card" style="margin-top:16px"><h3>🧮 ¿Y las deudas?</h3><div class="small">Qué pagar primero, cuándo quedan libres y si conviene un préstamo para ordenar todo: <a href="#" data-go="deudas"><b>Plan de deudas →</b></a></div></div>`, bindRescate], deudas: [vDeudas, bindDeudas], calendario: [() => vCalendario() + debitosHTML(), bindCalendario], wrapped: [vWrapped, bindWrapped], tarjetas: [() => vTarjetas() + (typeof parcialHTML === "function" ? parcialHTML() : ""), (r) => { bindTarjetas(r); typeof bindParcial === "function" && bindParcial(r); }], provisiones: [vProvisiones, bindProvisiones], viaje: [vViaje, bindViaje], gestiones: [vGestiones, bindGestiones], progreso: [vProgreso, bindProgreso], mesada: [vMesada, bindMesada], plata: [vPlata, bindPlata], super: [vSuper, bindSuper], diario: [vDiario, bindDiario], docs: [vDocs, bindDocs], proyeccion: [vProyeccion],
   fijos: [() => vFijos() + segurosHTML(), (r) => { bindFijos(r); bindSeguros(r); }], ingresos: [() => vIngresos() + irpfHTML(), (r) => { bindIngresos(r); bindIRPF(r); }], prestamos: [vPrestamos, bindPrestamos], ahorro: [vAhorro, (r) => { bindAhorro(r); bindMetas(r); }],
-  pendientes: [vPendientes, bindPendientes], config: [() => vConfig() + topesConfigHTML(), (r) => { bindConfig(r); bindTopesConfig(r); if (typeof renderAvisosCfg === "function" && S.user) renderAvisosCfg(); }], permitir: [() => { const h = vPermitir(), sg = typeof sugerenciaTarjetaHTML === "function" ? sugerenciaTarjetaHTML() : ""; if (!sg) return h; const i = h.indexOf('<div class="card" style="margin-top:16px"><h3>🔢'); return i > 0 ? h.slice(0, i) + sg + h.slice(i) : h + sg; }, (r) => { bindPermitir(r); const a = $("#simUsarMejor"); a && (a.onclick = (e) => { e.preventDefault(); SIM.medio = a.dataset.t; render(); }); }], cazador: [() => vCazador() + planesHTML(), (r) => { bindCazador(r); bindPlanes(r); }], informes: [() => { const h = vInformes(); const i = h.indexOf('<div class="grid"'); return i > 0 ? h.slice(0, i) + hormigaHTML() + mapaCalorHTML() + h.slice(i) : h + hormigaHTML() + mapaCalorHTML(); }, bindInformes], beneficios: [vBeneficios, bindBeneficios]
+  pendientes: [vPendientes, bindPendientes], config: [() => vConfig() + topesConfigHTML(), (r) => { bindConfig(r); bindTopesConfig(r); if (typeof renderAvisosCfg === "function" && S.user) renderAvisosCfg(); }], permitir: [() => { const h = vPermitir(), sg = typeof sugerenciaTarjetaHTML === "function" ? sugerenciaTarjetaHTML() : ""; if (!sg) return h; const i = h.indexOf('<div class="card" style="margin-top:16px"><h3>🔢'); return i > 0 ? h.slice(0, i) + sg + h.slice(i) : h + sg; }, (r) => { bindPermitir(r); const a = $("#simUsarMejor"); a && (a.onclick = (e) => { e.preventDefault(); SIM.medio = a.dataset.t; render(); }); }], cazador: [() => vCazador() + uteHTML() + planesHTML(), (r) => { bindCazador(r); bindUTE(r); bindPlanes(r); }], informes: [() => { const h = vInformes(); const i = h.indexOf('<div class="grid"'); return i > 0 ? h.slice(0, i) + hormigaHTML() + mapaCalorHTML() + h.slice(i) : h + hormigaHTML() + mapaCalorHTML(); }, bindInformes], beneficios: [vBeneficios, bindBeneficios]
 };
 function shell() {
   const pend = (S.data.pendientes || []).filter(p => !p.hecho).length;
@@ -4438,6 +4657,7 @@ function render() {
   if (VIEWS[S.view][1]) VIEWS[S.view][1](main);
   bindTables(main);
   if (typeof chequearAlcancia === "function") setTimeout(chequearAlcancia, 400);
+  if (typeof chequearParte === "function") setTimeout(() => { try { chequearParte(); } catch (e) { } }, 900);
   main.scrollTop = sc; if (wy) window.scrollTo(0, wy);
   document.querySelectorAll("[data-bn]").forEach(b => b.onclick = () => { if (b.dataset.bn === "_menu") { document.body.classList.add("navopen"); return; } S.view = b.dataset.bn; render(); window.scrollTo(0, 0); $("#main").scrollTop = 0; });
   document.body.onclick = (e) => { if (document.body.classList.contains("navopen") && !e.target.closest(".side") && !e.target.closest(".mtop") && !e.target.closest(".bnav")) document.body.classList.remove("navopen"); };
