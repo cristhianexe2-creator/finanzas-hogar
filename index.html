@@ -4591,7 +4591,8 @@ Garantías: ${G.map(g => `${g.producto} (${g.comercio || ""}) hasta ${fmtDate(g.
 ## Plata día a día
 ${F ? `Punto más bajo en 30 días: ${money(F.minimo.saldo)} el ${fmtDate(F.minimo.f)}.${F.primerRojo ? " Se quedaría corto el " + fmtDate(F.primerRojo.f) + "." : " No se queda corto."}` : "Falta el saldo de cuentas para calcularlo."}
 ${uteTexto()}
-${contextoPuntos()}`;
+${contextoPuntos()}
+${contextoCierre()}`;
   } catch (e) { return ""; }
 }
 function reglas14() {
@@ -4600,6 +4601,7 @@ DOCUMENTOS: si te pasan la foto de una cédula, pasaporte, libreta de conducir, 
 GARANTÍAS: si te pasan la factura de algo con garantía (electrodomésticos, celulares, herramientas, muebles), proponé {"tipo":"garantia","producto":"","comercio":"","fecha":"YYYY-MM-DD","meses":12,"monto":0,"moneda":"UYU|USD"} (si no dice la garantía, usá 12 meses y aclaralo) además del gasto si no estaba cargado.
 FACTURA DE UTE: además de ajustar el precio, proponé SIEMPRE {"tipo":"datos_ute","kwh":0,"potencia":0,"mes":"YYYY-MM"} con el consumo en kWh del período y la potencia contratada en kW que figuran en la factura. En general, de cualquier factura o estado de cuenta sacá vos todos los datos útiles sin preguntarle al usuario.
 DÍA DE COBRO: ${S.data.config.cobro ? textoCobro() + "." : ""} Si dicen otro día de cobro, proponé {"tipo":"dia_cobro","persona":"","habil":2,"max":0} (max = día del mes que no se puede pasar, 0 si no hay).
+MES EN ROJO: si preguntan si les alcanza, cuánto falta, cuánta plata tienen que conseguir o qué hacer si no consiguen plata, respondé como un asesor financiero profesional usando "Plan para cerrar": 1) cuánto falta exacto y cuánto siendo realistas (comida real, fiestas); 2) si consiguen plata extra, cuánto y en qué usarla primero; 3) si no, el plan en orden: puntos que valen plata, ahorro/alcancía, pagar el mínimo empezando por la tarjeta de MENOR interés (decí cuánto cuesta en intereses), negociar o pasar gastos postergables (matrícula, dentista); 4) qué NO hacer: tapar el hueco con compras en tarjeta, adelantos o préstamos caros. Concreto, con montos, sin listas de opciones vagas.
 PUNTOS: si preguntan en qué gastar o usar los puntos (de Santander o de cualquier programa), usá "Puntos y cómo se pueden usar" y recomendá algo CONCRETO, no una lista de opciones. Criterio: 1) usarlos en algo que IGUAL iban a comprar pronto, así la plata en efectivo queda libre (regalos de Navidad y Reyes en diciembre/enero, útiles y uniforme de Mateo en febrero, un electrodoméstico o algo de la casa que haya que reponer, cosas de "Gastos que se vienen", pasajes si hay viaje); decí cuánta plata en efectivo se ahorran; 2) si el mes viene en rojo, NO completar la diferencia con tarjeta: elegir algo que se pague todo con puntos; 3) primero los puntos que vencen (Pass) y los que valen como plata (BROU como crédito en la tarjeta, BBVA en nafta o restaurantes); 4) no comprar cosas que no necesitan solo porque hay puntos. Aclarale que el catálogo y los precios en puntos los confirme en la web del programa.
 UTE: si preguntan si les conviene otra tarifa de UTE, usá "Tarifa de UTE (análisis)" y recordá lo del Bono Social. PLATA DÍA A DÍA: si preguntan si les alcanza hasta el sueldo o qué día se quedan cortos, usá "Plata día a día".`;
 }
@@ -4725,9 +4727,66 @@ function bindHoyLista(r) {
   });
 }
 
+// ===================== PLAN PARA CERRAR EL MES (si viene en rojo) =====================
+const RX_COMIDA = /super|comida|almac|feria|carnic|panader|verduler/i;
+function comidaReal() {
+  const ms = [E.addM(todayKey(), -1), todayKey()].filter(m => m < todayKey() || +todayISO().slice(8, 10) >= 25);
+  const t = todasCompras(true), por = ms.map(m => t.filter(c => c.fecha.slice(0, 7) === m && RX_COMIDA.test(c.cat)).reduce((s, c) => s + c.v, 0)).filter(v => v > 0);
+  return por.length ? Math.max(...por) : 0;
+}
+function mesACerrar() {
+  const m = todayKey(), k = S.R.months.indexOf(m), d = +todayISO().slice(8, 10);
+  if (d < 25 && S.R.proy[k] && S.R.proy[k].J < 0) return m;
+  const n = E.addM(m, 1), p = S.R.proy[k + 1]; return p && p.J < 0 ? n : null;
+}
+function planCierre(m) {
+  m = m || mesACerrar(); if (!m) return null;
+  const k = S.R.months.indexOf(m), p = S.R.proy[k]; if (!p) return null;
+  const falta = Math.max(0, -p.J), fC = S.data.fijos.find(f => /comida|surtido/i.test(f.nombre) && !L.isCard(f.medio));
+  const presC = fC ? uyuEq(fC.moneda, E.fijoMonto(fC, m, S.data, S.R.movs)) : 0, real = comidaReal();
+  const extraComida = presC && real > presC ? Math.round((real - presC) / 100) * 100 : 0;
+  const realista = falta + extraComida, med = []; let cubre = 0;
+  const add = (o) => { o.v = Math.max(0, Math.round(o.v || 0)); if (o.v > 0 || o.sinMonto) { med.push(o); cubre += o.v; } };
+  // 1) puntos que valen como plata
+  try { puntosInfo(S.data).forEach(x => {
+    if (x.p.id === "brou" && x.total >= 400) add({ e: "🎁", t: `Canjeá ${fmt(x.total, 0)} puntos BROU como crédito en la tarjeta (eBROU)`, v: x.total, costo: 0, c: "sin costo" });
+    if (x.p.id === "bbva" && x.total > 0) add({ e: "⛽", t: `Pagá nafta con los ${fmt(x.total, 0)} puntos BBVA (app BBVA)`, v: Math.min(x.total, 9000), costo: 0, c: "sin costo" });
+    if (x.p.id === "soy" && x.total > 0 && /-12$/.test(m)) add({ e: "🎄", t: `Regalos de fin de año con los ${fmt(x.total, 0)} puntos Santander (no los compres con plata)`, v: 0, sinMonto: true, c: "evita gastar de más" });
+  }); } catch (e) { }
+  // 2) ahorro y alcancía
+  const ahorro = S.data.ahorro.reduce((s, a) => s + uyuEq(a.moneda || "UYU", +a.ahorrado || 0), 0) + (+((S.data.alcancia || {}).suelto) || 0);
+  if (ahorro > 0) add({ e: "🐷", t: "Usar lo ahorrado / la alcancía (para esto es el fondo de emergencia; después se repone)", v: Math.min(ahorro, Math.max(0, realista - cubre)), costo: 0, c: "sin interés" });
+  // 3) tarjetas: pagar el mínimo empezando por la de MENOS interés
+  let A = null; try { A = E.asesor(S.data, S.R, m); } catch (e) { }
+  if (A) A.cards.filter(c => c.falta > c.minimo + 1).sort((a, b) => a.tea - b.tea).forEach(c => {
+    const necesito = realista - cubre; if (necesito <= 0) return;
+    const libera = Math.min(c.falta - c.minimo, necesito), tasa = (Math.pow(1 + (c.tea || 0.65), 1 / 12) - 1) * 1.22, int = libera * tasa;
+    add({ e: "💳", t: `${c.card.nombre}: pagá ${libera >= c.falta - c.minimo - 1 ? "solo el mínimo (" + money(c.minimo) + ")" : money(c.falta - libera)} en vez de ${money(c.falta)}`, v: libera, costo: int, c: `≈ ${money(int)} de interés el mes siguiente (${fmt((c.tea || 0.65) * 100, 0)}% anual)` });
+  });
+  // 4) gastos que se pueden negociar o pasar para más adelante
+  S.data.fijos.forEach(f => { if (!/matr[ií]cula|dentista|odont|seguro de la casa/i.test(f.nombre)) return; const v = uyuEq(f.moneda, E.fijoMonto(f, m, S.data, S.R.movs)); if (v > 0 && realista - cubre > 0) add({ e: "🤝", t: `${f.nombre}: pedí pagarlo en cuotas o al mes siguiente`, v: Math.min(v, realista - cubre), costo: 0, c: "sin costo si lo aceptan" }); });
+  const queda = Math.max(0, realista - cubre), costo = med.reduce((s, x) => s + (x.costo || 0), 0);
+  return { m, falta, extraComida, presC, real, realista, med, cubre, queda, costo };
+}
+function planCierreHTML() {
+  if (S.mes !== todayKey()) return ""; let P; try { P = planCierre(); } catch (e) { return ""; } if (!P || P.falta < 500) return "";
+  return `<div class="card" style="margin-top:16px;border:2px solid #FCA5A5"><h3>🧯 Plan para cerrar ${E.mesLargo(P.m)} <span class="hint">viene en rojo</span></h3>
+    <div class="small">Para quedar al día te faltan <b>${money(P.falta)}</b>${P.extraComida ? `, y siendo realistas <b>${money(P.realista)}</b>: la comida está prevista en ${money(P.presC)} pero el último mes gastaron ${money(P.real)}` : ""}.</div>
+    <div class="small" style="margin-top:8px"><b>Si no conseguís plata extra, en este orden:</b></div>
+    ${P.med.map((x, i) => `<div class="rowbar small" style="padding:4px 0;border-bottom:1px solid var(--line)"><span class="n">${i + 1}. ${x.e} ${esc(x.t)}<div class="tiny mut">${esc(x.c)}</div></span><span class="v pos">${x.v ? "+" + money(x.v) : ""}</span></div>`).join("") || `<div class="small mut">No encontré de dónde sacar sin endeudarte más.</div>`}
+    <div class="msg ${P.queda > 0 ? "naranja" : "verde"}" style="margin-top:8px"><span class="e">${P.queda > 0 ? "🟠" : "🟢"}</span><span>${P.queda > 0 ? `Con todo esto todavía faltarían ${money(P.queda)}: hay que frenar compras que no sean imprescindibles o conseguir esa plata. Evitá adelantos o préstamos nuevos con interés alto.` : `Con esto cerrás el mes${P.costo > 1 ? `, con un costo de ≈ ${money(P.costo)} de interés que se paga después` : ""}.`} Si conseguís plata extra, lo primero es tapar esos ${money(P.realista)} y no pagar mínimos.</span></div>
+    <div class="tiny mut" style="margin-top:6px">Lo que compres con tarjeta en ${E.mesLargo(P.m)} se paga el mes siguiente: no lo uses para tapar el hueco. Preguntale al asesor si querés otro plan.</div></div>`;
+}
+function contextoCierre() {
+  try { const P = planCierre(); if (!P) return "";
+    return `## Plan para cerrar ${E.mesLargo(P.m)} (viene en rojo)
+Faltan ${money(P.falta)} para quedar al día; realista ${money(P.realista)}${P.extraComida ? ` (comida prevista ${money(P.presC)}, último mes real ${money(P.real)})` : ""}. Medidas sin plata extra, en orden: ${P.med.map((x, i) => `${i + 1}) ${x.t}${x.v ? " +" + money(x.v) : ""} [${x.c}]`).join("; ")}. ${P.queda > 0 ? "Aun así faltarían " + money(P.queda) + "." : "Con eso cierra" + (P.costo > 1 ? `, costo ≈ ${money(P.costo)} de interés.` : ".")}`;
+  } catch (e) { return ""; }
+}
+
 // ===================== ARRANQUE Y NAVEGACIÓN =====================
 const VIEWS = {
-  panel: [() => { tickProgreso(); let h = vPanel(); const j = h.indexOf('<div id="pushNudge">'); if (j > 0) h = h.slice(0, j) + hoyGastarHTML() + h.slice(j); const i = h.indexOf('<div class="grid g21"'); S._logroNuevo = null; return i > 0 ? h.slice(0, i) + ultimosPanelHTML() + h.slice(i) : h + ultimosPanelHTML(); }, (r) => { bindExtra(r); bindMetas(r); bindRitmo(r); bindAlcanciaPanel(r); if (typeof bindHoyLista === "function") bindHoyLista(r); }], gastos: [vGastos, bindGastos], cargar: [vCargar, (r) => { bindCargar(r); bindCostumbres(r); }], asesor: [() => vAsesor() + saludHTML() + suscripcionesHTML() + interesesHTML(), (r) => { bindAsesor(r); bindSuscripciones(r); }], rescate: [() => vRescate() + `<div class="card" style="margin-top:16px"><h3>🧮 ¿Y las deudas?</h3><div class="small">Qué pagar primero, cuándo quedan libres y si conviene un préstamo para ordenar todo: <a href="#" data-go="deudas"><b>Plan de deudas →</b></a></div></div>`, bindRescate], deudas: [vDeudas, bindDeudas], calendario: [() => vCalendario() + debitosHTML(), bindCalendario], wrapped: [vWrapped, bindWrapped], tarjetas: [() => vTarjetas() + (typeof parcialHTML === "function" ? parcialHTML() : ""), (r) => { bindTarjetas(r); typeof bindParcial === "function" && bindParcial(r); }], provisiones: [vProvisiones, bindProvisiones], viaje: [vViaje, bindViaje], gestiones: [vGestiones, bindGestiones], progreso: [vProgreso, bindProgreso], mesada: [vMesada, bindMesada], plata: [vPlata, bindPlata], super: [vSuper, bindSuper], diario: [vDiario, bindDiario], docs: [vDocs, bindDocs], proyeccion: [vProyeccion],
+  panel: [() => { tickProgreso(); let h = vPanel(); const j = h.indexOf('<div id="pushNudge">'); if (j > 0) h = h.slice(0, j) + hoyGastarHTML() + (typeof planCierreHTML === "function" ? planCierreHTML() : "") + h.slice(j); const i = h.indexOf('<div class="grid g21"'); S._logroNuevo = null; return i > 0 ? h.slice(0, i) + ultimosPanelHTML() + h.slice(i) : h + ultimosPanelHTML(); }, (r) => { bindExtra(r); bindMetas(r); bindRitmo(r); bindAlcanciaPanel(r); if (typeof bindHoyLista === "function") bindHoyLista(r); }], gastos: [vGastos, bindGastos], cargar: [vCargar, (r) => { bindCargar(r); bindCostumbres(r); }], asesor: [() => vAsesor() + saludHTML() + suscripcionesHTML() + interesesHTML(), (r) => { bindAsesor(r); bindSuscripciones(r); }], rescate: [() => vRescate() + `<div class="card" style="margin-top:16px"><h3>🧮 ¿Y las deudas?</h3><div class="small">Qué pagar primero, cuándo quedan libres y si conviene un préstamo para ordenar todo: <a href="#" data-go="deudas"><b>Plan de deudas →</b></a></div></div>`, bindRescate], deudas: [vDeudas, bindDeudas], calendario: [() => vCalendario() + debitosHTML(), bindCalendario], wrapped: [vWrapped, bindWrapped], tarjetas: [() => vTarjetas() + (typeof parcialHTML === "function" ? parcialHTML() : ""), (r) => { bindTarjetas(r); typeof bindParcial === "function" && bindParcial(r); }], provisiones: [vProvisiones, bindProvisiones], viaje: [vViaje, bindViaje], gestiones: [vGestiones, bindGestiones], progreso: [vProgreso, bindProgreso], mesada: [vMesada, bindMesada], plata: [vPlata, bindPlata], super: [vSuper, bindSuper], diario: [vDiario, bindDiario], docs: [vDocs, bindDocs], proyeccion: [vProyeccion],
   fijos: [() => vFijos() + segurosHTML(), (r) => { bindFijos(r); bindSeguros(r); }], ingresos: [() => vIngresos() + irpfHTML(), (r) => { bindIngresos(r); bindIRPF(r); }], prestamos: [vPrestamos, bindPrestamos], ahorro: [vAhorro, (r) => { bindAhorro(r); bindMetas(r); }],
   pendientes: [vPendientes, bindPendientes], config: [() => vConfig() + topesConfigHTML(), (r) => { bindConfig(r); bindTopesConfig(r); if (typeof renderAvisosCfg === "function" && S.user) renderAvisosCfg(); }], permitir: [() => { const h = vPermitir(), sg = typeof sugerenciaTarjetaHTML === "function" ? sugerenciaTarjetaHTML() : ""; if (!sg) return h; const i = h.indexOf('<div class="card" style="margin-top:16px"><h3>🔢'); return i > 0 ? h.slice(0, i) + sg + h.slice(i) : h + sg; }, (r) => { bindPermitir(r); const a = $("#simUsarMejor"); a && (a.onclick = (e) => { e.preventDefault(); SIM.medio = a.dataset.t; render(); }); }], cazador: [() => vCazador() + uteHTML() + planesHTML(), (r) => { bindCazador(r); bindUTE(r); bindPlanes(r); }], informes: [() => { const h = vInformes(); const i = h.indexOf('<div class="grid"'); return i > 0 ? h.slice(0, i) + hormigaHTML() + mapaCalorHTML() + h.slice(i) : h + hormigaHTML() + mapaCalorHTML(); }, bindInformes], beneficios: [vBeneficios, bindBeneficios]
 };
