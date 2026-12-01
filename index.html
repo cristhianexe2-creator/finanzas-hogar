@@ -3737,6 +3737,18 @@ function hoyGastar() {
 function hoyGastarHTML() {
   if (S.mes !== todayKey()) return "";
   const h = hoyGastar(), ok = h.disp >= 0;
+  if (h.rojo) {
+    const queda = Math.max(0, h.pres - h.llevo), pct = h.pres > 0 ? Math.min(100, h.llevo / h.pres * 100) : 100, nada = queda <= 0;
+    return `<div class="card" style="margin-top:16px;border:2px solid ${nada ? "#FCA5A5" : "#FCD34D"};background:${nada ? "linear-gradient(135deg,#FEF2F2,#fff)" : "linear-gradient(135deg,#FFFBEB,#fff)"}">
+      <div class="small mut">🛒 ${nada ? "Ya no queda plata para gastar este mes" : "Te queda para gastar hasta fin de mes"}</div>
+      <div style="font-size:34px;font-weight:800;color:${nada ? "#DC2626" : "#B45309"};line-height:1.1">${money(queda)}</div>
+      <div class="jv-bar" style="height:12px;margin-top:8px"><i style="width:${pct}%;background:${nada ? "#EF4444" : pct > 80 ? "#F59E0B" : "#22C55E"}"></i></div>
+      <div class="small" style="margin-top:6px">Ya se gastaron <b>${money(h.llevo)}</b> de los <b>${money(h.pres)}</b> previstos para comida · faltan ${h.quedan} días${nada ? "" : ` (≈ ${money(queda / Math.max(1, h.quedan))} por día)`}.</div>
+      ${h.llevo > h.pres ? `<div class="small neg" style="margin-top:4px">Te pasaste ${money(h.llevo - h.pres)}: eso se suma a lo que falta para cerrar el mes.</div>` : ""}
+      ${typeof hoyListaHTML === "function" ? hoyListaHTML() : ""}
+      <div class="msg naranja" style="margin-top:8px"><span class="e">🟠</span><span>Este mes viene en rojo: solo está la plata de la comida. Cada compra (súper, feria, delivery, salidas) baja este número; cuando llega a $ 0 no hay más para gastar. Lo que pagues con tarjeta también cuenta: se paga el mes que viene.</span></div>${(S._logroNuevo || []).length ? "" : ""}
+    </div>`;
+  }
   const nuevo = (S._logroNuevo || []).map(l => `<div class="msg verde" style="margin-top:8px"><span class="e">🏅</span><span>¡Nuevo logro: <b>${esc(l)}</b>! <a href="#" data-go="progreso">Ver mis logros →</a></span></div>`).join("");
   return `<div class="card" style="margin-top:16px;border:2px solid ${ok ? "#86EFAC" : "#FCA5A5"};background:${ok ? "linear-gradient(135deg,#F0FDF4,#fff)" : "linear-gradient(135deg,#FEF2F2,#fff)"}">
     <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
@@ -4178,11 +4190,25 @@ async function guardarArchivo(adj, meta) {
 async function borrarArchivo(id) { if (typeof sb !== "undefined" && sb) { const r = await sb.from("movimientos").update({ deleted: true, updated_at: new Date().toISOString() }).eq("id", id); if (r.error) throw r.error; } S.archivos = (S.archivos || []).filter(a => a.id !== id); }
 function abrirArchivo(id) {
   const a = (S.archivos || []).find(x => x.id === id); if (!a) return toast("No encontré el archivo (¿está cargando?)");
+  const mime = a.mime || "application/pdf", esImg = /^image\//.test(mime), dataUrl = `data:${mime};base64,${a.b64}`;
   const bin = atob(a.b64), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-  const url = URL.createObjectURL(new Blob([u8], { type: a.mime || "application/pdf" }));
-  const w = window.open(url, "_blank");
-  if (!w) { const l = document.createElement("a"); l.href = url; l.download = a.nombre || "archivo.pdf"; document.body.appendChild(l); l.click(); l.remove(); }
-  setTimeout(() => URL.revokeObjectURL(url), 120000);
+  const blob = new Blob([u8], { type: mime }), url = URL.createObjectURL(blob);
+  const ext = (mime.split("/")[1] || "pdf").replace("jpeg", "jpg"), nombre = (a.titulo || a.nombre || "archivo").replace(/[^\w\sáéíóúñÁÉÍÓÚÑ.-]/g, "").trim() + (/\.\w{2,4}$/.test(a.nombre || "") && !a.titulo ? "" : "." + ext);
+  const bg = document.createElement("div"); bg.className = "modal-bg";
+  bg.innerHTML = `<div class="modal" style="max-width:640px;width:96vw"><div class="rowbar"><b>📄 ${esc(a.titulo || a.nombre || "Archivo")}</b><button class="btn sm" data-x>✕</button></div>
+    <div style="margin:10px 0;max-height:65vh;overflow:auto;text-align:center;background:#F1F5F9;border-radius:12px">${esImg ? `<img src="${dataUrl}" style="max-width:100%;height:auto;display:block;margin:auto">` : `<div style="padding:30px" class="small">Es un PDF: tocá <b>Abrir</b> o <b>Descargar</b> para verlo.</div>`}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">${esImg ? "" : `<button class="btn pri" data-open>👁️ Abrir</button>`}<a class="btn pri" data-dl href="${url}" download="${esc(nombre)}">⬇️ Descargar</a><button class="btn" data-pr>🖨️ Imprimir</button>${navigator.canShare ? `<button class="btn" data-sh>📤 Compartir</button>` : ""}</div></div>`;
+  document.body.appendChild(bg);
+  const cerrar = () => { bg.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); };
+  bg.querySelector("[data-x]").onclick = cerrar; bg.onclick = e => { if (e.target === bg) cerrar(); };
+  const op = bg.querySelector("[data-open]"); if (op) op.onclick = () => { if (!window.open(url, "_blank")) bg.querySelector("[data-dl]").click(); };
+  bg.querySelector("[data-pr]").onclick = () => {
+    if (!esImg) { const w = window.open(url, "_blank"); if (!w) bg.querySelector("[data-dl]").click(); return; }
+    const f = document.createElement("iframe"); f.style.cssText = "position:fixed;width:0;height:0;border:0;right:0;bottom:0"; document.body.appendChild(f);
+    f.contentDocument.write(`<html><head><title>${esc(a.titulo || "")}</title><style>@page{margin:10mm}body{margin:0;text-align:center}img{max-width:100%;max-height:95vh}</style></head><body><img src="${dataUrl}" onload="setTimeout(()=>{print()},200)"></body></html>`); f.contentDocument.close();
+    setTimeout(() => f.remove(), 60000);
+  };
+  const sh = bg.querySelector("[data-sh]"); if (sh) sh.onclick = async () => { try { const file = new File([blob], nombre, { type: mime }); if (navigator.canShare({ files: [file] })) await navigator.share({ files: [file], title: a.titulo || nombre }); else bg.querySelector("[data-dl]").click(); } catch (e) { } };
 }
 const archivoDe = s => (S.archivos || []).find(a => (s.archivoId && a.id === s.archivoId) || (a.ref && a.ref === "seguro:" + (s.poliza || s.id)));
 // al confirmar una póliza desde el chat, guarda también el PDF que se adjuntó
@@ -4439,7 +4465,7 @@ function aplicar13(a) { return aplicarTicket(a); }
 const archivosRef = ref => (S.archivos || []).filter(a => a.ref === ref);
 function archivosHTML(ref, etiqueta) {
   const A = archivosRef(ref);
-  return `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px">${A.map(a => `<span class="tag" style="display:inline-flex;gap:6px;align-items:center"><a href="#" data-arver="${esc(a.id)}">📄 ${esc(a.titulo || a.nombre || "archivo")}</a><a href="#" data-ardel="${esc(a.id)}" title="Quitar" style="text-decoration:none">✕</a></span>`).join("")}
+  return `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px">${A.map(a => `<span style="display:inline-flex;gap:4px;align-items:center"><button class="btn sm pri" data-arver="${esc(a.id)}">👁️ Ver ${esc(a.titulo || a.nombre || "archivo")}</button><button class="btn sm" data-ardel="${esc(a.id)}" title="Quitar este archivo">✕</button></span>`).join("")}
     <label class="btn sm" style="cursor:pointer">📎 ${esc(etiqueta || "Agregar foto o PDF")}<input type="file" accept="image/*,application/pdf" multiple data-arsub="${esc(ref)}" style="display:none"></label></div>`;
 }
 function bindArchivos(r, onSub) {
