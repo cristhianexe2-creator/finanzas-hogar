@@ -3737,18 +3737,16 @@ function hoyGastar() {
 function hoyGastarHTML() {
   if (S.mes !== todayKey()) return "";
   const h = hoyGastar(), ok = h.disp >= 0;
-  if (h.rojo) {
-    const queda = Math.max(0, h.pres - h.llevo), pct = h.pres > 0 ? Math.min(100, h.llevo / h.pres * 100) : 100, nada = queda <= 0;
-    return `<div class="card" style="margin-top:16px;border:2px solid ${nada ? "#FCA5A5" : "#FCD34D"};background:${nada ? "linear-gradient(135deg,#FEF2F2,#fff)" : "linear-gradient(135deg,#FFFBEB,#fff)"}">
-      <div class="small mut">🛒 ${nada ? "Ya no queda plata para gastar este mes" : "Te queda para gastar hasta fin de mes"}</div>
-      <div style="font-size:34px;font-weight:800;color:${nada ? "#DC2626" : "#B45309"};line-height:1.1">${money(queda)}</div>
+  if (h.rojo) return ""; // mes en rojo: no hay plata libre para gastar; lo explica el "Plan para cerrar el mes"
+  { const queda = Math.max(0, h.pres - h.llevo), pct = h.pres > 0 ? Math.min(100, h.llevo / h.pres * 100) : 100, nada = queda <= 0;
+    return `<div class="card" style="margin-top:16px;border:2px solid ${nada ? "#FCA5A5" : "#86EFAC"};background:${nada ? "linear-gradient(135deg,#FEF2F2,#fff)" : "linear-gradient(135deg,#F0FDF4,#fff)"}">
+      <div class="small mut">🛒 ${nada ? "Ya se usó lo que había para gastar este mes" : "Te queda para gastar hasta fin de mes"}</div>
+      <div style="font-size:34px;font-weight:800;color:${nada ? "#DC2626" : "#15803D"};line-height:1.1">${money(queda)}</div>
       <div class="jv-bar" style="height:12px;margin-top:8px"><i style="width:${pct}%;background:${nada ? "#EF4444" : pct > 80 ? "#F59E0B" : "#22C55E"}"></i></div>
-      <div class="small" style="margin-top:6px">Ya se gastaron <b>${money(h.llevo)}</b> de los <b>${money(h.pres)}</b> previstos para comida · faltan ${h.quedan} días${nada ? "" : ` (≈ ${money(queda / Math.max(1, h.quedan))} por día)`}.</div>
-      ${h.llevo > h.pres ? `<div class="small neg" style="margin-top:4px">Te pasaste ${money(h.llevo - h.pres)}: eso se suma a lo que falta para cerrar el mes.</div>` : ""}
-      ${typeof hoyListaHTML === "function" ? hoyListaHTML() : ""}
-      <div class="msg naranja" style="margin-top:8px"><span class="e">🟠</span><span>Este mes viene en rojo: solo está la plata de la comida. Cada compra (súper, feria, delivery, salidas) baja este número; cuando llega a $ 0 no hay más para gastar. Lo que pagues con tarjeta también cuenta: se paga el mes que viene.</span></div>${(S._logroNuevo || []).length ? "" : ""}
-    </div>`;
-  }
+      <div class="small" style="margin-top:6px">Llevás <b>${money(h.llevo)}</b> de <b>${money(h.pres)}</b> (${esc(h.fuente)}) · faltan ${h.quedan} días${nada ? "" : ` (≈ ${money(queda / Math.max(1, h.quedan))} por día)`}.</div>
+      ${h.llevo > h.pres ? `<div class="small neg" style="margin-top:4px">Te pasaste ${money(h.llevo - h.pres)}.</div>` : ""}
+      ${typeof hoyListaHTML === "function" ? hoyListaHTML() : ""}${alcanciaPanelHTML()}
+    </div>`; }
   const nuevo = (S._logroNuevo || []).map(l => `<div class="msg verde" style="margin-top:8px"><span class="e">🏅</span><span>¡Nuevo logro: <b>${esc(l)}</b>! <a href="#" data-go="progreso">Ver mis logros →</a></span></div>`).join("");
   return `<div class="card" style="margin-top:16px;border:2px solid ${ok ? "#86EFAC" : "#FCA5A5"};background:${ok ? "linear-gradient(135deg,#F0FDF4,#fff)" : "linear-gradient(135deg,#FEF2F2,#fff)"}">
     <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
