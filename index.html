@@ -1074,7 +1074,9 @@ function bindTarjetas(root) {
   root.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { S.cardTab = +b.dataset.tab; render(); });
   const card = S.R.cards[S.cardTab].card;
   root.querySelectorAll("[data-pago]").forEach(el => el.onchange = () => {
-    const m = el.dataset.pago; card.pagos[m] = card.pagos[m] || { uyu: 0, usd: 0 }; card.pagos[m][el.dataset.cur] = el.value === "" ? 0 : +el.value;
+    const m = el.dataset.pago; card.pagos[m] = card.pagos[m] || { uyu: 0, usd: 0 }; const nv = el.value === "" ? 0 : +el.value, dl = nv - (+card.pagos[m][el.dataset.cur] || 0);
+    if (dl > 0 && typeof registrarPago === "function") registrarPago(card, m, el.dataset.cur === "usd" ? 0 : dl, el.dataset.cur === "usd" ? dl : 0);
+    card.pagos[m][el.dataset.cur] = nv;
     if (!card.pagos[m].uyu && !card.pagos[m].usd) delete card.pagos[m]; commit("Pago anotado");
   });
   $("#addCompra").onclick = () => modal("Agregar compra en curso · " + card.nombre, COMPRA_F(), { fecha: todayISO(), moneda: "UYU", persona: yo() }, (v) => { card.compras.push(v); commit("Compra agregada"); });
@@ -1536,7 +1538,7 @@ Acciones posibles (proponelas SOLO cuando el usuario pide cargar, anotar, pagar,
    - Ingresos (sueldo cobrado, aguinaldo, etc.): tipoMov correspondiente, medio = la cuenta donde entra.
 2) {"tipo":"compra_tarjeta","tarjeta":"","fecha":"YYYY-MM-DD","comercio":"","categoria":"","persona":"","moneda":"UYU|USD","valorCuota":0,"cuotas":0,"cuotaInicial":0,"resumen":"YYYY-MM"}
    - SOLO para compras en cuotas que YA venían de antes y aparecen en un resumen como "cuota 3/10": cuotaInicial = 3, cuotas = 10, valorCuota = importe de la cuota, resumen = mes del resumen.
-3) {"tipo":"pago_tarjeta","tarjeta":"","resumen":"YYYY-MM","monto":0,"moneda":"UYU|USD"}
+3) {"tipo":"pago_tarjeta","tarjeta":"","resumen":"YYYY-MM","monto":0,"moneda":"UYU|USD","persona":"quién pagó (si no lo dice, quien te habla)"}
    - Cuando dice que pagó una tarjeta. resumen = el resumen que está pagando (el que está "A pagar" o el actual). Si dice "pagué el total", usá el saldo de ese resumen.
 4) {"tipo":"meta","nombre":"","moneda":"UYU|USD","objetivo":0,"fecha":"YYYY-MM-DD","ahorrado":0}
 5) {"tipo":"canje_puntos","programa":"soy|brou|bbva|pronto|pass","puntos":0,"descripcion":""}  — cuando dice que usó/canjeó puntos.
@@ -1712,7 +1714,7 @@ async function sendChat(q, ver) {
 const ACT_F = {
   movimiento: () => [["fecha", "Fecha", "date"], ["tipoMov", "Tipo", "sel", L.tipos], ["descripcion", "Descripción", "text"], ["categoria", "Categoría", "sel", L.cats()], ["persona", "Persona", "sel", L.pers()], ["moneda", "Moneda", "sel", L.monedas], ["monto", "Monto", "num"], ["medio", "Medio / cuenta", "sel", L.medios()], ["cuotas", "Cuotas (tarjeta)", "num"]],
   compra_tarjeta: () => [["tarjeta", "Tarjeta", "sel", S.data.tarjetas.map(t => t.nombre)], ...COMPRA_F().filter(f => f[0] !== "total" && f[0] !== "nota")],
-  pago_tarjeta: () => [["tarjeta", "Tarjeta", "sel", S.data.tarjetas.map(t => t.nombre)], ["resumen", "Resumen que pagás", "month"], ["monto", "Monto", "num"], ["moneda", "Moneda", "sel", L.monedas]],
+  pago_tarjeta: () => [["tarjeta", "Tarjeta", "sel", S.data.tarjetas.map(t => t.nombre)], ["resumen", "Resumen que pagás", "month"], ["monto", "Monto", "num"], ["moneda", "Moneda", "sel", L.monedas], ["persona", "Pagó", "sel", typeof adultos === "function" ? adultos() : S.data.config.personas]],
   canje_puntos: () => [["programa", "Programa (soy, brou, bbva, pronto, pass)", "sel", (S.data.programas || []).map(p => p.id)], ["puntos", "Puntos", "num"], ["descripcion", "Qué canjeaste", "text"]],
   puntos_saldo: () => [["programa", "Programa", "sel", (S.data.programas || []).map(p => p.id)], ["saldo", "Saldo actual", "num"]],
   meta: () => [["nombre", "Meta", "text"], ["moneda", "Moneda", "sel", L.monedas], ["objetivo", "Objetivo", "num"], ["fecha", "Fecha objetivo", "date"], ["ahorrado", "Ya ahorrado", "num"]]
@@ -1731,7 +1733,7 @@ function aplicarAccion(a) {
     return true;
   }
   if (a.tipo === "compra_tarjeta") { const c = d.tarjetas.find(t => t.nombre === a.tarjeta); if (!c) return false; c.compras.push({ fecha: a.fecha, comercio: a.comercio, categoria: a.categoria, persona: a.persona || "Cristhian", moneda: a.moneda || "UYU", total: null, valorCuota: +a.valorCuota, cuotas: +a.cuotas, cuotaInicial: +a.cuotaInicial || 1, resumen: a.resumen || null }); return true; }
-  if (a.tipo === "pago_tarjeta") { const c = d.tarjetas.find(t => t.nombre === a.tarjeta); if (!c || !a.resumen) return false; const p = c.pagos[a.resumen] = c.pagos[a.resumen] || { uyu: 0, usd: 0 }; if (a.moneda === "USD") p.usd = (+p.usd || 0) + +a.monto; else p.uyu = (+p.uyu || 0) + +a.monto; return true; }
+  if (a.tipo === "pago_tarjeta") { const c = d.tarjetas.find(t => t.nombre === a.tarjeta); if (!c || !a.resumen) return false; if (typeof registrarPago === "function" && d === S.data) registrarPago(c, a.resumen, a.moneda === "USD" ? 0 : +a.monto, a.moneda === "USD" ? +a.monto : 0, a.persona); const p = c.pagos[a.resumen] = c.pagos[a.resumen] || { uyu: 0, usd: 0 }; if (a.moneda === "USD") p.usd = (+p.usd || 0) + +a.monto; else p.uyu = (+p.uyu || 0) + +a.monto; return true; }
   if (a.tipo === "canje_puntos") { if (!(d.programas || []).some(p => p.id === a.programa)) return false; d.canjes = d.canjes || []; d.canjes.push({ programa: a.programa, puntos: +a.puntos || 0, descripcion: a.descripcion || "", fecha: todayISO() }); return true; }
   if (a.tipo === "puntos_saldo") { const p = (d.programas || []).find(p => p.id === a.programa); if (!p) return false; p.saldo = +a.saldo || 0; p.fechaBase = todayISO(); return true; }
   if (a.tipo === "ajustar_precio") {
@@ -1813,7 +1815,7 @@ function cardHoy() {
   const ok = h && h.fecha === todayISO() && h.firma === firmaHoy();
   if (!ok && !S._hoyBusy) setTimeout(() => genHoy(false), 50);
   return `<div class="card hoy"><h3>✨ Tu asesor hoy <span class="hint">${ok ? `<a href="#" onclick="IA().hoy=null;genHoy(true);return false" title="Volver a generar">↻ actualizar</a>` : ""}</span></h3>
-    <div class="hoytx">${ok ? mdLite(h.texto) : `<span class="dots">Tu asesor está mirando tus números</span>`}</div>
+    <div class="hoytx">${ok ? `<div class="small" style="margin-bottom:4px"><b>${esc(yo())}</b>, esto es lo de hoy:</div>` + mdLite(h.texto) : `<span class="dots">Tu asesor está mirando tus números</span>`}</div>
     <div style="margin-top:10px"><button class="btn sm" onclick="openChat()">🤖 Preguntarle algo</button></div></div>`;
 }
 async function genHoy(force) {
@@ -4655,6 +4657,7 @@ ${F ? `Punto más bajo en 30 días: ${money(F.minimo.saldo)} el ${fmtDate(F.mini
 ${uteTexto()}
 ${contextoPuntos()}
 ${contextoCierre()}
+${typeof contextoPagos === "function" ? contextoPagos() : ""}
 ${typeof contextoJoven === "function" ? contextoJoven() : ""}`;
   } catch (e) { return ""; }
 }
@@ -4895,6 +4898,7 @@ function revisionMesHTML() {
     : `En cuentas y efectivo cargaste ${money(+pg.saldo)} el ${fmtDate(pg.saldoFecha)}${dS !== null && dS < -7 ? ` · <b>actualizalo</b> en <a href="#" data-go="diario">Plata día a día</a>` : ""}.`;
   return `<div class="card" style="margin-top:16px;border:2px solid ${nVenc ? "#FCA5A5" : "#BFDBFE"}"><h3>🧭 Tu asesor revisó ${E.mesLargo(S.mes)} <span class="hint">${nVenc ? nVenc + (nVenc === 1 ? " vencida sin pagar" : " vencidas sin pagar") : "tarjetas del mes"}</span></h3>
     ${nVenc ? `<div class="small" style="margin-bottom:6px">¿Ya pagaste las que figuran vencidas? Si no lo anotás, el asesor cree que siguen sin pagar.</div>` : ""}
+    ${filas.some(f => !f.pagada) && adultos().length > 1 ? `<div class="small" style="margin-bottom:4px">Pagó: <select id="rvQuien">${adultos().map(n => `<option${n === yo() ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></div>` : ""}
     ${filas.map(fila).join("")}
     ${caja}${A.totFalta > 0 ? ajTxt : ""}
     <div class="tiny mut" style="margin-top:8px">Ingresos cargados del mes: ${money(A.p.D)}. ${saldoTxt}</div></div>`;
@@ -4906,12 +4910,150 @@ function bindRevision(root) {
     const t = S.data.tarjetas.find(x => String(x.id) === id); if (!t) return;
     const ci = S.R.cards.find(c => String(c.card.id) === id), o = ci && ci.res.find(r => r.mes === mes); if (!o) return;
     t.pagos = t.pagos || {};
-    if (modo === "total") { t.pagos[mes] = { uyu: o.totUYU || 0, usd: o.totUSD || 0 }; commit(`💳 ${t.nombre}: anotado como pagado`); return; }
+    const qs = root.querySelector("#rvQuien"), quien = qs ? qs.value : yo();
+    if (modo === "total") { registrarPago(t, mes, Math.max(0, (o.totUYU || 0) - (o.pagUYU || 0)), Math.max(0, (o.totUSD || 0) - (o.pagUSD || 0)), quien); t.pagos[mes] = { uyu: o.totUYU || 0, usd: o.totUSD || 0 }; commit(`💳 ${t.nombre}: anotado como pagado`); return; }
     const v = prompt(`¿Cuánto pagaste en pesos de la ${t.nombre}? (total del resumen ${money(o.totUYU || 0, 2)})`, o.pagUYU || "");
     if (v === null || v === "") return;
+    registrarPago(t, mes, numUY(v) - (o.pagUYU || 0), 0, quien);
     t.pagos[mes] = Object.assign({ uyu: 0, usd: 0 }, t.pagos[mes] || {}, { uyu: numUY(v) });
     commit(`💳 ${t.nombre}: pago anotado`);
   });
+}
+// ---------- Asesor que aprende: plan realista, registro de pagos (quién y qué convenía), avisos proactivos
+function planRealista(m) {
+  const A = E.asesor(S.data, S.R, m);
+  let P = null; try { if (typeof planCierre === "function") P = planCierre(m); } catch (e) { }
+  const ajs = [];
+  if (P && P.m === m) {
+    if (P.extraComida > 0) ajs.push({ t: "comida real", v: -P.extraComida });
+    P.med.forEach(x => { if (x.e === "⛽" || x.e === "🎁") ajs.push({ t: "puntos", v: x.v }); });
+  }
+  const plataR = A.plata + ajs.reduce((t, x) => t + x.v, 0), extraR = plataR - A.sumMin;
+  const cs = A.cards.map(c => Object.assign({}, c));
+  cs.forEach(c => {
+    if (c.falta <= 0) c.pagar = 0;
+    else if (extraR < 0) c.pagar = c.minimo;
+    else { const before = cs.filter(o => o.prio !== null && o.prio < c.prio).reduce((t, o) => t + (o.falta - o.minimo), 0); c.pagar = Math.min(c.falta, c.minimo + Math.max(0, Math.min(c.falta - c.minimo, extraR - before))); }
+  });
+  return { A, cs, plataR, extraR };
+}
+function pagosLog() { return (S.data.pagosLog = S.data.pagosLog || []); }
+function adultos() { return (S.data.config.personas || []).filter(p => p && !/mateo/i.test(p)); }
+// Llamar ANTES de cambiar t.pagos: guarda quién pagó y qué convenía en ese momento
+function registrarPago(t, mes, uyu, usd, por) {
+  try {
+    uyu = +uyu || 0; usd = +usd || 0; if (!(uyu > 0.5 || usd > 0.005)) return;
+    const TC = +S.data.config.tc || 0;
+    const ci = S.R.cards.find(c => String(c.card.id) === String(t.id)), o = ci && ci.res.find(r => r.mes === mes); if (!o) return;
+    let rec = null, otras = [];
+    try {
+      const P = planRealista(o.mesPago), c = P.cs.find(x => String(x.card.id) === String(t.id));
+      if (c) rec = { pagar: Math.round(c.pagar), minimo: Math.round(c.minimo), falta: Math.round(c.falta), tea: c.tea || 0 };
+      otras = P.cs.filter(x => String(x.card.id) !== String(t.id) && x.falta > 1).map(x => {
+        const cc = S.R.cards.find(k => String(k.card.id) === String(x.card.id)), oo = cc && cc.res.find(r => r.mesPago === o.mesPago && (Math.max(0, r.saldoUYU) + Math.max(0, r.saldoUSD) * TC) > 1);
+        return { nombre: x.card.nombre, falta: Math.round(x.falta), minimo: Math.round(x.minimo), pagar: Math.round(x.pagar), tea: x.tea || 0, vence: oo ? oo.vence : null };
+      });
+    } catch (e) { }
+    pagosLog().unshift({ id: "p" + Date.now().toString(36), fecha: todayISO(), por: por || yo(), tarjeta: t.nombre, tid: t.id, mes, mesPago: o.mesPago,
+      uyu: Math.round(uyu), usd: Math.round(usd * 100) / 100, saldoAntes: Math.round(Math.max(0, o.saldoUYU) + Math.max(0, o.saldoUSD) * TC), vence: o.vence, rec, otras, vistos: {} });
+    S.data.pagosLog = pagosLog().slice(0, 60);
+  } catch (e) { }
+}
+const pctTxt = x => fmt((x || 0) * 100, 0) + "%";
+function evalPago(p) {
+  const TC = +S.data.config.tc || 0, r = p.rec; if (!r) return null;
+  const pagado = p.uyu + p.usd * TC, quien = p.por || "Alguien", dif = pagado - r.pagar, dPago = Date.parse(p.fecha + "T12:00:00Z");
+  const urg = (p.otras || []).filter(x => x.falta > 1 && ((x.vence && x.vence < dPago) || x.tea > r.tea + 0.001))
+    .sort((a, b) => ((b.vence && b.vence < dPago) ? 1 : 0) - ((a.vence && a.vence < dPago) ? 1 : 0) || b.tea - a.tea);
+  if (dif > 300 && urg.length) {
+    const u = urg[0], venc = u.vence && u.vence < dPago;
+    return { tono: "naranja", e: "🟠", txt: `${quien}, pagaste ${money(pagado)} de la ${p.tarjeta}${pagado >= p.saldoAntes - 1 ? " (entera)" : ""} cuando convenía pagar ${money(r.pagar)}${r.pagar <= r.minimo + 1 ? " (el mínimo)" : ""}. Esos ${money(dif)} rendían más en la ${u.nombre}, ${venc ? "que ya estaba vencida (un atraso puede terminar en el Clearing)" : `que cobra ${pctTxt(u.tea)} anual contra ${pctTxt(r.tea)} de esta`}.` };
+  }
+  if (pagado < r.minimo - 1 && p.saldoAntes > r.minimo + 1) return { tono: "rojo", e: "🔴", txt: `${quien}, pagaste ${money(pagado)} de la ${p.tarjeta} y el mínimo es ${money(r.minimo)}. Si no se completa${p.vence ? " antes del " + fmtTs(p.vence) : ""}, cuenta como atraso y eso puede terminar en el Clearing.` };
+  if (dif > 300) return { tono: "verde", e: "🟢", txt: `${quien}, pagaste ${money(pagado)} de la ${p.tarjeta}, más de lo que pedía el plan (${money(r.pagar)}). Bien, porque no había otra tarjeta vencida ni más cara esperando.` };
+  return { tono: "verde", e: "🟢", txt: `${quien}, bien: pagaste lo que convenía en la ${p.tarjeta} (${money(pagado)}).` };
+}
+function ajusteAhora(p) {
+  // qué conviene hacer ahora para compensar, con la cuenta del mes ya rehecha
+  try {
+    const P = planRealista(p.mesPago), lineas = [];
+    P.cs.filter(c => c.falta > 1).sort((a, b) => (b.tea || 0) - (a.tea || 0)).forEach(c => {
+      if (String(c.card.id) === String(p.tid)) return;
+      lineas.push(`${c.card.nombre}: ${c.pagar >= c.falta - 0.5 ? "el total" : c.pagar <= c.minimo + 0.5 ? "solo el mínimo" : "una parte"}, ${money(c.pagar)}`);
+    });
+    return lineas.length ? `No pasa nada, ya rehice la cuenta con este pago. Lo que conviene ahora: ${lineas.slice(0, 3).join(" · ")}.` : "";
+  } catch (e) { return ""; }
+}
+function consejosPagoHTML() {
+  const yoN = yo(), hace = fechaLocal(new Date(Date.now() - 35 * 864e5));
+  const L = pagosLog().filter(p => p.fecha >= hace && !(p.vistos || {})[yoN]).map(p => ({ p, ev: evalPago(p) })).filter(x => x.ev).slice(0, 4);
+  if (!L.length) return "";
+  return `<div class="card" style="margin-top:16px"><h3>💬 Lo que el asesor vio de los pagos <span class="hint">lo ven los dos</span></h3>
+    ${L.map(({ p, ev }) => `<div class="msg ${ev.tono}" style="margin-top:8px"><span class="e">${ev.e}</span><span>${esc(ev.txt)}${ev.tono !== "verde" ? `<div class="small" style="margin-top:4px;font-weight:500">${esc(ajusteAhora(p))}</div>` : ""}
+      <div class="tiny mut" style="margin-top:4px;font-weight:500">Anotado el ${fmtDate(p.fecha)} · <a href="#" data-pgvisto="${esc(p.id)}">Entendido</a></div></span></div>`).join("")}</div>`;
+}
+// ---------- avisos proactivos (sin IA: todo sale de lo cargado)
+function avisosAsesor() {
+  const out = [], hoyK = todayKey(), TC = +S.data.config.tc || 0, T = new Date(), t0 = Date.UTC(T.getFullYear(), T.getMonth(), T.getDate()), DAY = 864e5;
+  let P = null; try { P = planRealista(hoyK); } catch (e) { }
+  // 1) vencimientos en 3 días o menos, con lo que conviene pagar
+  S.R.cards.forEach(ci => ci.res.forEach(o => {
+    const saldo = Math.max(0, o.saldoUYU) + Math.max(0, o.saldoUSD) * TC; if (saldo <= 1 || o.mesPago !== hoyK) return;
+    const dv = Math.round((o.vence - t0) / DAY); if (dv < 0 || dv > 3) return;
+    const c = P && P.cs.find(x => String(x.card.id) === String(ci.card.id));
+    out.push({ p: 90, e: "⏰", t: `La ${ci.card.nombre} vence ${dv === 0 ? "hoy" : dv === 1 ? "mañana" : "en " + dv + " días (" + fmtTs(o.vence) + ")"}. ${c && c.pagar > 0 ? `Lo que conviene pagar: ${money(c.pagar)}${c.pagar < c.falta - 0.5 ? (c.pagar <= c.minimo + 0.5 ? " (el mínimo)" : ` de ${money(c.falta)}`) : " (el total)"}.` : `Faltan ${money(saldo)}.`}` });
+  }));
+  // 2) compras nuevas en cuotas mientras hay tarjetas vencidas
+  const vencidas = S.R.cards.filter(ci => ci.res.some(o => o.estado === "VENCIDO" && (Math.max(0, o.saldoUYU) + Math.max(0, o.saldoUSD) * TC) > 1)).length;
+  if (vencidas) {
+    const nuevas = []; S.data.tarjetas.forEach(t => (t.compras || []).forEach(c => { if ((c.fecha || "").slice(0, 7) === hoyK && (+c.cuotas || 1) > 1 && !RX_INT.test(c.comercio || "") && !/Saldo financiado|Cargos bancarios/.test(c.categoria || "")) nuevas.push(c); }));
+    if (nuevas.length) out.push({ p: 80, e: "💳", t: `Este mes hay ${nuevas.length === 1 ? "1 compra nueva" : nuevas.length + " compras nuevas"} en cuotas (${nuevas.slice(0, 2).map(c => c.comercio || "sin nombre").join(", ")}) y ${vencidas === 1 ? "1 tarjeta vencida" : vencidas + " tarjetas vencidas"}. Cada cuota nueva le saca plata a los meses que vienen: mejor frenar las cuotas hasta ponerse al día.` });
+  }
+  // 3) topes del mes
+  try { const Tp = S.data.config.topes || {}, g = gastoCompraMes(hoyK); Object.keys(Tp).forEach(k => { const t = +Tp[k], v = g[k] || 0; if (!(t > 0)) return;
+    if (v > t) out.push({ p: 70, e: "🎯", t: `${k}: llevan ${money(v)} y el tope del mes era ${money(t)}. Se pasaron ${money(v - t)}.` }); }); } catch (e) { }
+  // 4) productos: lo que se compró de más y lo prescindible (necesita tickets con foto)
+  try {
+    const a = resumenSuper(hoyK), prev = [1, 2, 3].map(i => resumenSuper(E.addM(hoyK, -i))).filter(x => x.n > 0), metas = cfgSuper();
+    Object.values(a.porProd).forEach(x => {
+      const k = normProd(x.p), hist = prev.map(r => (r.porProd[k] || {}).cant || 0), prom = prev.length ? hist.reduce((s, v) => s + v, 0) / prev.length : 0;
+      if (prom > 0 && x.cant >= 2 * Math.max(prom, 1) && x.cant - prom >= 2) {
+        const tieneMeta = metas.some(mt => mt.tipo !== "cat" && normProd(x.p).includes(normProd(mt.clave)));
+        const max = Math.max(1, Math.floor(Math.max(prom, 1) / 4.3));
+        out.push({ p: CATS_VIGILAR.includes(x.cat) ? 65 : 55, e: "🛒", t: `Este mes compraron ${fmt(x.cant, 0)} de "${x.p}" (${money(x.total)}), y lo normal es ${fmt(prom, Number.isInteger(prom) ? 0 : 1)} por mes.`, meta: !tieneMeta && CATS_VIGILAR.includes(x.cat) ? { clave: x.p, max } : null });
+      }
+    });
+    const vigHist = [a].concat(prev).map(r => r.vigilar || 0), prom = vigHist.reduce((s, v) => s + v, 0) / vigHist.length;
+    if (a.vigilar > 0) {
+      const top = Object.values(a.porProd).filter(x => CATS_VIGILAR.includes(x.cat)).sort((x, y) => y.total - x.total)[0];
+      const tieneMeta = top && metas.some(mt => mt.tipo !== "cat" && normProd(top.p).includes(normProd(mt.clave)));
+      out.push({ p: 50, e: "🍬", t: `En refrescos, golosinas y alcohol van ${money(a.vigilar)} este mes${top ? ` (lo que más: ${top.p})` : ""}. Comprando la mitad se ahorran unos ${money(Math.round(prom * 12 / 2 / 100) * 100)} al año.`, meta: top && !tieneMeta ? { clave: top.p, max: Math.max(1, Math.floor(top.cant / 4.3 / 2) || 1) } : null });
+    }
+    const superMes = (gastoCompraMes(hoyK)["Supermercado"] || 0);
+    if (superMes > 2000 && a.total < superMes * 0.5) out.push({ p: 40, e: "📷", t: `En súper llevan ${money(superMes)} este mes, pero solo hay detalle de productos de ${money(a.total)}. Pasenle la foto de cada ticket al asesor y les digo en qué se va.` });
+  } catch (e) { }
+  return out.sort((x, y) => y.p - x.p);
+}
+function avisosAsesorHTML() {
+  if (S.mes !== todayKey()) return "";
+  let L = []; try { L = avisosAsesor(); } catch (e) { return ""; } if (!L.length) return "";
+  const ver = S._avisosTodos ? L : L.slice(0, 3);
+  return `<div class="card" style="margin-top:16px;border:2px solid #FDE68A"><h3>🔔 ${esc(yo())}, tu asesor te avisa <span class="hint">${L.length} ${L.length === 1 ? "aviso" : "avisos"}</span></h3>
+    ${ver.map(a => `<div class="rowbar small" style="padding:6px 0;border-bottom:1px solid var(--line);align-items:flex-start"><span class="n">${a.e} ${esc(a.t)}${a.meta ? `<div style="margin-top:4px"><button class="btn sm" data-avmeta="${esc(a.meta.clave)}|${a.meta.max}">🎯 Activar meta: máximo ${a.meta.max} por semana</button></div>` : ""}</span></div>`).join("")}
+    ${L.length > 3 ? `<div class="tiny" style="margin-top:6px"><a href="#" id="avTodos">${S._avisosTodos ? "Ver menos" : "Ver los " + L.length + " avisos"}</a></div>` : ""}</div>`;
+}
+function bindAsesor2(root) {
+  root.querySelectorAll("[data-pgvisto]").forEach(a => a.onclick = (e) => { e.preventDefault(); const p = pagosLog().find(x => x.id === a.dataset.pgvisto); if (!p) return; p.vistos = p.vistos || {}; p.vistos[yo()] = todayISO(); commit("👍 Anotado"); });
+  root.querySelectorAll("[data-avmeta]").forEach(b => b.onclick = () => { const [clave, max] = b.dataset.avmeta.split("|"); cfgSuper().push({ tipo: "prod", clave, max: +max || 1, unidad: "unid", periodo: "semana" }); commit(`🎯 Meta activada: máximo ${max} de ${clave} por semana`); });
+  const t = root.querySelector("#avTodos"); if (t) t.onclick = (e) => { e.preventDefault(); S._avisosTodos = !S._avisosTodos; render(); };
+}
+function contextoPagos() {
+  try {
+    const L = pagosLog().slice(0, 10); if (!L.length) return "";
+    return `## Pagos de tarjetas anotados (quién pagó y qué convenía en ese momento)
+${L.map(p => { const ev = evalPago(p); return `- ${fmtDate(p.fecha)} ${p.por} pagó ${money(p.uyu)}${p.usd ? " + U$S " + fmt(p.usd, 2) : ""} de la ${p.tarjeta} (convenía ${p.rec ? money(p.rec.pagar) : "?"})${ev ? ": " + ev.txt : ""}`; }).join("\n")}
+Cuando hables de un pago, nombrá a quien lo hizo, con tono amable, y decí qué conviene ajustar ahora.`;
+  } catch (e) { return ""; }
 }
 function planCierreHTML() {
   if (S.mes !== todayKey()) return ""; let P; try { P = planCierre(); } catch (e) { return ""; } if (!P || P.falta < 500) return "";
@@ -5217,7 +5359,7 @@ function contextoJoven() {
 
 // ===================== ARRANQUE Y NAVEGACIÓN =====================
 const VIEWS = {
-  panel: [() => { tickProgreso(); let h = vPanel(); const j = h.indexOf('<div id="pushNudge">'); if (j > 0) h = h.slice(0, j) + revisionMesHTML() + hoyGastarHTML() + (typeof planCierreHTML === "function" ? planCierreHTML() : "") + h.slice(j); const i = h.indexOf('<div class="grid g21"'); S._logroNuevo = null; return i > 0 ? h.slice(0, i) + ultimosPanelHTML() + h.slice(i) : h + ultimosPanelHTML(); }, (r) => { bindExtra(r); bindRevision(r); bindMetas(r); bindRitmo(r); bindAlcanciaPanel(r); if (typeof bindHoyLista === "function") bindHoyLista(r); }], gastos: [vGastos, bindGastos], cargar: [vCargar, (r) => { bindCargar(r); bindCostumbres(r); }], asesor: [() => vAsesor() + saludHTML() + suscripcionesHTML() + interesesHTML(), (r) => { bindAsesor(r); bindSuscripciones(r); }], rescate: [() => vRescate() + `<div class="card" style="margin-top:16px"><h3>🧮 ¿Y las deudas?</h3><div class="small">Qué pagar primero, cuándo quedan libres y si conviene un préstamo para ordenar todo: <a href="#" data-go="deudas"><b>Plan de deudas →</b></a></div></div>`, bindRescate], deudas: [vDeudas, bindDeudas], calendario: [() => vCalendario() + debitosHTML(), bindCalendario], wrapped: [vWrapped, bindWrapped], tarjetas: [() => vTarjetas() + (typeof parcialHTML === "function" ? parcialHTML() : ""), (r) => { bindTarjetas(r); typeof bindParcial === "function" && bindParcial(r); }], provisiones: [vProvisiones, bindProvisiones], viaje: [vViaje, bindViaje], gestiones: [vGestiones, bindGestiones], progreso: [vProgreso, bindProgreso], mesada: [() => vMesada() + (typeof jovenParentHTML === "function" ? jovenParentHTML() : ""), (r) => { bindMesada(r); if (typeof bindJovenParent === "function") bindJovenParent(r); }], plata: [vPlata, bindPlata], super: [vSuper, bindSuper], diario: [vDiario, bindDiario], docs: [vDocs, bindDocs], proyeccion: [vProyeccion],
+  panel: [() => { tickProgreso(); let h = vPanel(); const j = h.indexOf('<div id="pushNudge">'); if (j > 0) h = h.slice(0, j) + avisosAsesorHTML() + consejosPagoHTML() + revisionMesHTML() + hoyGastarHTML() + (typeof planCierreHTML === "function" ? planCierreHTML() : "") + h.slice(j); const i = h.indexOf('<div class="grid g21"'); S._logroNuevo = null; return i > 0 ? h.slice(0, i) + ultimosPanelHTML() + h.slice(i) : h + ultimosPanelHTML(); }, (r) => { bindExtra(r); bindRevision(r); bindAsesor2(r); bindMetas(r); bindRitmo(r); bindAlcanciaPanel(r); if (typeof bindHoyLista === "function") bindHoyLista(r); }], gastos: [vGastos, bindGastos], cargar: [vCargar, (r) => { bindCargar(r); bindCostumbres(r); }], asesor: [() => vAsesor() + saludHTML() + suscripcionesHTML() + interesesHTML(), (r) => { bindAsesor(r); bindSuscripciones(r); }], rescate: [() => vRescate() + `<div class="card" style="margin-top:16px"><h3>🧮 ¿Y las deudas?</h3><div class="small">Qué pagar primero, cuándo quedan libres y si conviene un préstamo para ordenar todo: <a href="#" data-go="deudas"><b>Plan de deudas →</b></a></div></div>`, bindRescate], deudas: [vDeudas, bindDeudas], calendario: [() => vCalendario() + debitosHTML(), bindCalendario], wrapped: [vWrapped, bindWrapped], tarjetas: [() => vTarjetas() + (typeof parcialHTML === "function" ? parcialHTML() : ""), (r) => { bindTarjetas(r); typeof bindParcial === "function" && bindParcial(r); }], provisiones: [vProvisiones, bindProvisiones], viaje: [vViaje, bindViaje], gestiones: [vGestiones, bindGestiones], progreso: [vProgreso, bindProgreso], mesada: [() => vMesada() + (typeof jovenParentHTML === "function" ? jovenParentHTML() : ""), (r) => { bindMesada(r); if (typeof bindJovenParent === "function") bindJovenParent(r); }], plata: [vPlata, bindPlata], super: [vSuper, bindSuper], diario: [vDiario, bindDiario], docs: [vDocs, bindDocs], proyeccion: [vProyeccion],
   fijos: [() => vFijos() + segurosHTML(), (r) => { bindFijos(r); bindSeguros(r); }], ingresos: [() => vIngresos() + irpfHTML(), (r) => { bindIngresos(r); bindIRPF(r); }], prestamos: [vPrestamos, bindPrestamos], ahorro: [vAhorro, (r) => { bindAhorro(r); bindMetas(r); }],
   pendientes: [vPendientes, bindPendientes], config: [() => vConfig() + topesConfigHTML(), (r) => { bindConfig(r); bindTopesConfig(r); if (typeof renderAvisosCfg === "function" && S.user) renderAvisosCfg(); }], permitir: [() => { const h = vPermitir(), sg = typeof sugerenciaTarjetaHTML === "function" ? sugerenciaTarjetaHTML() : ""; if (!sg) return h; const i = h.indexOf('<div class="card" style="margin-top:16px"><h3>🔢'); return i > 0 ? h.slice(0, i) + sg + h.slice(i) : h + sg; }, (r) => { bindPermitir(r); const a = $("#simUsarMejor"); a && (a.onclick = (e) => { e.preventDefault(); SIM.medio = a.dataset.t; render(); }); }], cazador: [() => vCazador() + uteHTML() + planesHTML(), (r) => { bindCazador(r); bindUTE(r); bindPlanes(r); }], informes: [() => { const h = vInformes(); const i = h.indexOf('<div class="grid"'); return i > 0 ? h.slice(0, i) + hormigaHTML() + mapaCalorHTML() + h.slice(i) : h + hormigaHTML() + mapaCalorHTML(); }, bindInformes], beneficios: [vBeneficios, bindBeneficios]
 };
