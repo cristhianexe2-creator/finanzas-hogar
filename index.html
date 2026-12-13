@@ -545,7 +545,10 @@ const Engine = (() => {
       // mínimo: el del resumen si está cargado para este mes; si no, la cuota de préstamo que viene en la tarjeta va entera + el % del resto
       const prest = Math.max(0, ofMonth.reduce((s, o) => s + (o.prestamo || 0), 0));
       const realOk = has(mn.real) && (!mn.mes || mn.mes === m);
-      const minimo = falta <= 0 ? 0 : (realOk ? Math.min(falta, +mn.real) : Math.round(Math.min(falta, prest + Math.max(0, falta - prest) * pct)));
+      // el mínimo es del resumen entero: lo que ya se pagó de ese resumen lo descuenta
+      const pagado = ofMonth.reduce((s, o) => s + (o.pagUYU || 0) + (o.pagUSD || 0) * TC, 0);
+      const base = realOk ? +mn.real : prest + Math.max(0, total - prest) * pct;
+      const minimo = falta <= 0 ? 0 : Math.round(Math.max(0, Math.min(falta, base - pagado)));
       return { card, falta, usd, total, tea: num(card.teaUYU), pct, real: mn.real, minimo };
     });
     cards.forEach((c, i) => {
@@ -2214,7 +2217,9 @@ function avisosTarjetasHoy(d, R) {
     ci.res.forEach(o => {
       const dv = Math.round((o.vence - t0) / DAY);
       const saldo = o.saldoUYU + o.saldoUSD * (+d.config.tc || 0);
-      if (saldo > 1 && dv < 0 && dv >= -40) out.push({ tipo: "rojo", prio: 1, txt: `La ${c.nombre} venció el ${fmtTs(o.vence)} y figura sin pagar ${money(saldo)}. Si ya la pagaste, anotá el pago (en Tarjetas o diciéndoselo al asesor).` });
+      const minOk = saldo > 1 && dv < 0 && o.mesPago === todayKey() && (() => { try { const A = E.asesor(d, R, o.mesPago), ac = A.cards.find(x => x.card === c); return !!ac && ac.minimo <= 0.5; } catch (e) { return false; } })();
+      if (minOk) { if (dv >= -5) out.push({ tipo: "naranja", prio: 2, txt: `La ${c.nombre}: con lo que pagaste ya cubriste el mínimo del resumen que venció el ${fmtTs(o.vence)}, así que no está atrasada. Los ${money(saldo)} que faltan pasan al próximo resumen con interés.` }); }
+      else if (saldo > 1 && dv < 0 && dv >= -40) out.push({ tipo: "rojo", prio: 1, txt: `La ${c.nombre} venció el ${fmtTs(o.vence)} y figura sin pagar ${money(saldo)}. Si ya la pagaste, anotá el pago (en Tarjetas o diciéndoselo al asesor).` });
       else if (saldo > 1 && dv >= 0 && dv <= 3 && t0 >= (o.desde || 0)) out.push({ tipo: "naranja", prio: 2, txt: `La ${c.nombre} vence ${dv === 0 ? "HOY" : dv === 1 ? "mañana" : "en " + dv + " días (" + fmtTs(o.vence) + ")"} y faltan ${money(saldo)} por pagar.` });
       const dc = Math.round((o.cierre - t0) / DAY);
       if (dc >= 0 && dc <= 3) out.push({ tipo: "info", prio: 4, txt: `La ${c.nombre} cierra ${dc === 0 ? "hoy" : dc === 1 ? "mañana" : "en " + dc + " días"}: lo que compres después entra en el resumen de ${E.mesLargo(E.addM(o.mes, 1))} (más tiempo para pagar).` });
@@ -4831,7 +4836,7 @@ function planCierre(m) {
   if (A) A.cards.filter(c => c.falta > c.minimo + 1).sort((a, b) => a.tea - b.tea).forEach(c => {
     const necesito = realista - cubre; if (necesito <= 0) return;
     const libera = Math.min(c.falta - c.minimo, necesito), tasa = (Math.pow(1 + (c.tea || 0.65), 1 / 12) - 1) * 1.22, int = libera * tasa;
-    add({ e: "💳", t: `${c.card.nombre}: pagá ${libera >= c.falta - c.minimo - 1 ? "solo el mínimo (" + money(c.minimo) + ")" : money(c.falta - libera)} en vez de ${money(c.falta)}`, v: libera, costo: int, c: `≈ ${money(int)} de interés el mes siguiente (${fmt((c.tea || 0.65) * 100, 0)}% anual)` });
+    add({ e: "💳", t: `${c.card.nombre}: ${libera >= c.falta - c.minimo - 1 ? (c.minimo <= 0.5 ? "no le pagues más este mes (con lo que pagaste ya cubriste el mínimo)" : "pagá solo el mínimo (" + money(c.minimo) + ")") : "pagá " + money(c.falta - libera)} en vez de ${money(c.falta)}`, v: libera, costo: int, c: `≈ ${money(int)} de interés el mes siguiente (${fmt((c.tea || 0.65) * 100, 0)}% anual)` });
   });
   // 4) gastos que se pueden negociar o pasar para más adelante
   S.data.fijos.forEach(f => { if (!/matr[ií]cula|dentista|odont|seguro de la casa/i.test(f.nombre)) return; const v = uyuEq(f.moneda, E.fijoMonto(f, m, S.data, S.R.movs)); if (v > 0 && realista - cubre > 0) add({ e: "🤝", t: `${f.nombre}: pedí pagarlo en cuotas o al mes siguiente`, v: Math.min(v, realista - cubre), costo: 0, c: "sin costo si lo aceptan" }); });
@@ -4848,12 +4853,14 @@ function revisionMesHTML() {
     if (o.mesPago !== S.mes) return;
     const tot = (o.totUYU || 0) + (o.totUSD || 0) * TC; if (tot <= 1) return;
     const saldo = Math.max(0, o.saldoUYU) + Math.max(0, o.saldoUSD) * TC;
-    filas.push({ ci, o, tot, saldo, dv: Math.round((o.vence - t0) / DAY), pagada: saldo <= 1 });
+    const ac = A.cards.find(x => x.card === ci.card);
+    filas.push({ ci, o, tot, saldo, dv: Math.round((o.vence - t0) / DAY), pagada: saldo <= 1, minOk: saldo > 1 && !!ac && ac.minimo <= 0.5 });
   }));
   if (!filas.length) return "";
   filas.sort((a, b) => a.o.vence - b.o.vence);
-  const nVenc = filas.filter(f => !f.pagada && f.dv < 0).length;
+  const nVenc = filas.filter(f => !f.pagada && !f.minOk && f.dv < 0).length;
   const est = f => f.pagada ? `<span class="pill green">✔ Figura pagada</span>`
+    : f.minOk && f.dv < 0 ? `<span class="pill amber">Mínimo pagado · el resto se financia</span>`
     : f.dv < 0 ? `<span class="pill red">Venció el ${fmtTs(f.o.vence)}</span>`
     : f.dv === 0 ? `<span class="pill red">Vence HOY</span>`
     : `<span class="pill amber">Vence el ${fmtTs(f.o.vence)}</span>`;
@@ -4865,10 +4872,11 @@ function revisionMesHTML() {
   // estrategia con la plata cargada del mes
   const vencDe = c => { const f = filas.filter(x => x.ci.card === c.card && !x.pagada); return f.length ? f[0] : null; };
   const pendDe = (lista) => lista.filter(c => c.falta > 0).map(c => ({ c, f: vencDe(c) }))
-    .sort((a, b) => ((a.f && a.f.dv < 0) ? 0 : 1) - ((b.f && b.f.dv < 0) ? 0 : 1) || (a.f ? a.f.o.vence : 9e15) - (b.f ? b.f.o.vence : 9e15));
+    .sort((a, b) => ((a.f && a.f.dv < 0 && !a.f.minOk) ? 0 : 1) - ((b.f && b.f.dv < 0 && !b.f.minOk) ? 0 : 1) || (a.f ? a.f.o.vence : 9e15) - (b.f ? b.f.o.vence : 9e15));
   const linea = ({ c, f }, minimos) => {
+    if ((minimos ? c.minimo : c.pagar) <= 0.5) return `<li><b>${esc(c.card.nombre)}</b>: con lo que pagaste ya cubriste el mínimo, así que no está atrasada. No le pagues más este mes: los ${money(c.falta)} que faltan pasan al próximo resumen con interés${c.tea ? ` (${Math.round(c.tea * 1000) / 10}% anual)` : ""}.</li>`;
     const v = minimos ? c.minimo : c.pagar, que = minimos ? "mínimo" : (c.pagar >= c.falta - 0.5 ? "el total" : c.pagar <= c.minimo + 0.5 ? "solo el mínimo" : "una parte");
-    return `<li><b>${esc(c.card.nombre)}</b>: pagá ${que}, <b>${money(v)}</b>${v < c.falta - 0.5 ? ` de ${money(c.falta)}` : ""}${f ? (f.dv < 0 ? " · <b>ya venció</b>, va primero" : ` · antes del ${fmtTs(f.o.vence)}`) : ""}${c.tea ? ` · ${Math.round(c.tea * 1000) / 10}% anual` : ""}</li>`;
+    return `<li><b>${esc(c.card.nombre)}</b>: pagá ${que}, <b>${money(v)}</b>${v < c.falta - 0.5 ? ` de ${money(c.falta)}` : ""}${f ? (f.dv < 0 && !f.minOk ? " · <b>ya venció</b>, va primero" : f.dv < 0 ? " · el mínimo ya está cubierto" : ` · antes del ${fmtTs(f.o.vence)}`) : ""}${c.tea ? ` · ${Math.round(c.tea * 1000) / 10}% anual` : ""}</li>`;
   };
   // mismo criterio que el "Plan para cerrar": comida como se gasta de verdad y puntos que valen como plata
   let P = null; try { if (typeof planCierre === "function") P = planCierre(S.mes); } catch (e) { }
