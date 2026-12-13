@@ -2490,6 +2490,7 @@ async function cloudSync() {
     if (ups.length) { const r = await sb.from("movimientos").upsert(ups); if (r.error) throw r.error; ups.forEach(u => S._baseMov.set(u.id, JSON.stringify(u.data))); }
     if (dels.length) { const r = await sb.from("movimientos").update({ deleted: true, updated_at: now }).in("id", dels); if (r.error) throw r.error; dels.forEach(id => S._baseMov.delete(id)); }
     // documento (todo lo demás)
+    if (typeof calcPushPlan === "function") { const pp = calcPushPlan(); if (pp) S.data.pushPlan = pp; }
     const dp = docPart(S.data); const dj = JSON.stringify(dp);
     if (dj !== S._baseDocJ) {
       let r = await sb.from("docs").update({ data: dp, version: S._docVer + 1, updated_at: now, updated_by: S.user.nombre }).eq("hogar_id", S.hogar).eq("version", S._docVer).select("version");
@@ -4936,6 +4937,13 @@ function planRealista(m) {
     else { const before = cs.filter(o => o.prio !== null && o.prio < c.prio).reduce((t, o) => t + (o.falta - o.minimo), 0); c.pagar = Math.min(c.falta, c.minimo + Math.max(0, Math.min(c.falta - c.minimo, extraR - before))); }
   });
   return { A, cs, plataR, extraR };
+}
+// Lo que el asesor recomienda pagar este mes, guardado para que los avisos al celular digan lo mismo
+function calcPushPlan() {
+  try {
+    const m = todayKey(), P = planRealista(m);
+    return { mes: m, cards: P.cs.filter(c => c.falta > 0.5).map(c => ({ id: String(c.card.id), nombre: c.card.nombre, pagar: Math.round(c.pagar), minimo: Math.round(c.minimo), falta: Math.round(c.falta) })) };
+  } catch (e) { return null; }
 }
 function pagosLog() { return (S.data.pagosLog = S.data.pagosLog || []); }
 function adultos() { return (S.data.config.personas || []).filter(p => p && !/mateo/i.test(p)); }
