@@ -542,7 +542,10 @@ const Engine = (() => {
       const usd = Math.max(0, ofMonth.reduce((s, o) => s + o.saldoUSD, 0));
       const total = ofMonth.reduce((s, o) => s + o.totEq, 0);
       const mn = (A.minimos || {})[card.id] || {}; const pct = has(mn.pct) ? +mn.pct : 0.2;
-      const minimo = falta <= 0 ? 0 : (has(mn.real) ? Math.min(falta, +mn.real) : Math.round(falta * pct));
+      // mínimo: el del resumen si está cargado para este mes; si no, la cuota de préstamo que viene en la tarjeta va entera + el % del resto
+      const prest = Math.max(0, ofMonth.reduce((s, o) => s + (o.prestamo || 0), 0));
+      const realOk = has(mn.real) && (!mn.mes || mn.mes === m);
+      const minimo = falta <= 0 ? 0 : (realOk ? Math.min(falta, +mn.real) : Math.round(Math.min(falta, prest + Math.max(0, falta - prest) * pct)));
       return { card, falta, usd, total, tea: num(card.teaUYU), pct, real: mn.real, minimo };
     });
     cards.forEach((c, i) => {
@@ -1318,7 +1321,7 @@ function vAsesor() {
 function bindAsesor(root) {
   const as = S.data.asesor; as.minimos = as.minimos || {};
   root.querySelectorAll("[data-minpct]").forEach(el => el.onchange = () => { const id = el.dataset.minpct; as.minimos[id] = as.minimos[id] || {}; as.minimos[id].pct = (+el.value || 0) / 100; commit(); });
-  root.querySelectorAll("[data-minreal]").forEach(el => el.onchange = () => { const id = el.dataset.minreal; as.minimos[id] = as.minimos[id] || {}; as.minimos[id].real = el.value === "" ? null : +el.value; commit(); });
+  root.querySelectorAll("[data-minreal]").forEach(el => el.onchange = () => { const id = el.dataset.minreal; as.minimos[id] = as.minimos[id] || {}; as.minimos[id].real = el.value === "" ? null : +el.value; as.minimos[id].mes = el.value === "" ? null : S.mes; commit(); });
   const mf = $("#mesesFondo"); if (mf) mf.onchange = () => { as.mesesFondo = +mf.value || 3; commit(); };
   const ap = $("#autoPlazo"); if (ap) ap.onchange = () => { as.autoPlazo = +ap.value || 48; commit(); };
   const at = $("#autoTasa"); if (at) at.onchange = () => { as.autoTasa = (+at.value || 0) / 100; commit(); };
@@ -5017,6 +5020,13 @@ function avisosAsesor() {
     const c = P && P.cs.find(x => String(x.card.id) === String(ci.card.id));
     out.push({ p: 90, e: "⏰", t: `La ${ci.card.nombre} vence ${dv === 0 ? "hoy" : dv === 1 ? "mañana" : "en " + dv + " días (" + fmtTs(o.vence) + ")"}. ${c && c.pagar > 0 ? `Lo que conviene pagar: ${money(c.pagar)}${c.pagar < c.falta - 0.5 ? (c.pagar <= c.minimo + 0.5 ? " (el mínimo)" : ` de ${money(c.falta)}`) : " (el total)"}.` : `Faltan ${money(saldo)}.`}` });
   }));
+  // 1b) préstamos que se debitan de una cuenta donde no cobran: avisar unos días antes para pasar plata
+  (S.data.prestamos || []).forEach(p => {
+    const dias = +p.avisarPasar || 0; if (!(dias > 0) || !p.proxima || (+p.pagadas || 0) >= (+p.cuotasTotales || 0)) return;
+    const dia = +String(p.proxima).slice(8, 10), hoyD = T.getDate(); if (!(dia > 0) || hoyD < dia - dias || hoyD > dia) return;
+    const cta = p.cuentaDebito || p.nombre.split(" - ")[0];
+    out.push({ p: 92, e: "🏦", t: hoyD === dia ? `Hoy se debita la cuota del ${p.nombre} (${money(+p.cuota)}). Si todavía no pasaste la plata al ${cta}, pasala ya.` : `Pasá plata al ${cta}: el ${dia} se debita la cuota del ${p.nombre}, ${money(+p.cuota)}.` });
+  });
   // 2) compras nuevas en cuotas mientras hay tarjetas vencidas
   const vencidas = S.R.cards.filter(ci => ci.res.some(o => o.estado === "VENCIDO" && (Math.max(0, o.saldoUYU) + Math.max(0, o.saldoUSD) * TC) > 1)).length;
   if (vencidas) {
