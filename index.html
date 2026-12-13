@@ -4954,7 +4954,12 @@ function registrarPago(t, mes, uyu, usd, por) {
         return { nombre: x.card.nombre, falta: Math.round(x.falta), minimo: Math.round(x.minimo), pagar: Math.round(x.pagar), tea: x.tea || 0, vence: oo ? oo.vence : null };
       });
     } catch (e) { }
-    pagosLog().unshift({ id: "p" + Date.now().toString(36), fecha: todayISO(), por: por || yo(), tarjeta: t.nombre, tid: t.id, mes, mesPago: o.mesPago,
+    // pesos y dólares del mismo pago se anotan por separado: si es la misma tarjeta, resumen, día y persona, se suman al anterior
+    const L0 = pagosLog()[0], quien = por || yo();
+    if (L0 && String(L0.tid) === String(t.id) && L0.mes === mes && L0.fecha === todayISO() && L0.por === quien) {
+      L0.uyu = Math.round(L0.uyu + uyu); L0.usd = Math.round((L0.usd + usd) * 100) / 100; L0.vistos = {}; return;
+    }
+    pagosLog().unshift({ id: "p" + Date.now().toString(36), fecha: todayISO(), por: quien, tarjeta: t.nombre, tid: t.id, mes, mesPago: o.mesPago,
       uyu: Math.round(uyu), usd: Math.round(usd * 100) / 100, saldoAntes: Math.round(Math.max(0, o.saldoUYU) + Math.max(0, o.saldoUSD) * TC), vence: o.vence, rec, otras, vistos: {} });
     S.data.pagosLog = pagosLog().slice(0, 60);
   } catch (e) { }
@@ -4970,6 +4975,7 @@ function evalPago(p) {
     return { tono: "naranja", e: "🟠", txt: `${quien}, pagaste ${money(pagado)} de la ${p.tarjeta}${pagado >= p.saldoAntes - 1 ? " (entera)" : ""} cuando convenía pagar ${money(r.pagar)}${r.pagar <= r.minimo + 1 ? " (el mínimo)" : ""}. Esos ${money(dif)} rendían más en la ${u.nombre}, ${venc ? "que ya estaba vencida (un atraso puede terminar en el Clearing)" : `que cobra ${pctTxt(u.tea)} anual contra ${pctTxt(r.tea)} de esta`}.` };
   }
   if (pagado < r.minimo - 1 && p.saldoAntes > r.minimo + 1) return { tono: "rojo", e: "🔴", txt: `${quien}, pagaste ${money(pagado)} de la ${p.tarjeta} y el mínimo es ${money(r.minimo)}. Si no se completa${p.vence ? " antes del " + fmtTs(p.vence) : ""}, cuenta como atraso y eso puede terminar en el Clearing.` };
+  if (dif < -300) return { tono: "naranja", e: "🟡", txt: `${quien}, pagaste ${money(pagado)} de la ${p.tarjeta} y el plan pedía ${money(r.pagar)}. Cubriste el mínimo, así que no hay atraso, pero los ${money(-dif)} que quedan se financian al ${pctTxt(r.tea)} anual: si entra plata, completalos.` };
   if (dif > 300) return { tono: "verde", e: "🟢", txt: `${quien}, pagaste ${money(pagado)} de la ${p.tarjeta}, más de lo que pedía el plan (${money(r.pagar)}). Bien, porque no había otra tarjeta vencida ni más cara esperando.` };
   return { tono: "verde", e: "🟢", txt: `${quien}, bien: pagaste lo que convenía en la ${p.tarjeta} (${money(pagado)}).` };
 }
