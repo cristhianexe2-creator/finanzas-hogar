@@ -1204,6 +1204,8 @@ function vConfig() {
       <div class="fld"><label>Clave de Gemini (Google AI Studio)</label><input type="password" data-cfg="geminiKey" value="${esc(c.geminiKey || "")}" placeholder="Pegá acá tu clave (empieza con AIza…)"></div>
       <div class="fld" style="margin-top:10px"><label>Modelo (vacío = elegir solo)</label><input data-cfg="geminiModelo" value="${esc(c.geminiModelo || "")}" placeholder="automático"></div>
       <div class="small mut" style="margin-top:10px">${S.user ? "La clave queda en tu nube privada y la usan los dos." : "La clave se guarda solo en esta computadora."} Se saca gratis en <b>aistudio.google.com</b> → "Get API key".</div>
+      <div class="small mut" style="margin-top:8px">Si Google está saturado, la app prueba sola otros modelos gratis (Gemini y Gemma) y después la IA de respaldo.</div>
+      <div id="iaRespaldoEst" class="small" style="margin-top:6px"></div>
       <button class="btn sm" id="testAI" style="margin-top:10px">🔌 Probar conexión</button> <div id="aiTest" class="small" style="margin-top:8px;white-space:normal"></div></div>
   </div>
   <div class="card" style="margin-top:16px"><h3>💳 Tarjetas</h3>${edTable("tarj", S.data.tarjetas, tcols)}</div>
@@ -1234,6 +1236,7 @@ function bindConfig(root) {
   $("#saveLists").onclick = () => { S.data.config.categorias = $("#cats").value.split("\n").map(s => s.trim()).filter(Boolean); S.data.config.personas = $("#pers").value.split("\n").map(s => s.trim()).filter(Boolean); commit("Listas guardadas"); };
   if ($("#cnFile")) { $("#cnFile").onclick = connectFile; $("#opFile").onclick = openFile; } $("#expJ").onclick = exportJSON; $("#impJ").onclick = importJSON;
   $("#resetD").onclick = () => { if (confirm("¿Seguro? Se pierde todo lo que cargaste en la app y vuelve a los datos del Excel.")) { S.data = JSON.parse(JSON.stringify(SEED)); migrate(S.data); commit("Datos iniciales restaurados"); } };
+  iaEstadoRespaldo();
   $("#testAI").onclick = async () => { $("#aiTest").textContent = "Probando…"; try { const r = await geminiAsk([{ role: "user", parts: [{ text: "Decí solo: ¡Conectado!" }] }], ""); $("#aiTest").innerHTML = `<span class="pill green">✔ ${esc(r.trim().slice(0, 40))} (${esc(S._model)})</span>`; } catch (e) { $("#aiTest").innerHTML = `<div class="msg rojo" style="padding:8px 12px">${esc(e.message)}</div>`; } };
 }
 
@@ -1339,52 +1342,111 @@ async function geminiModels() {
   const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${encodeURIComponent(c.geminiKey)}`);
   const j = await r.json(); if (!r.ok) throw new Error(j.error ? j.error.message : "No se pudo conectar con Gemini");
   const ms = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes("generateContent")).map(m => m.name.replace("models/", ""))
-    .filter(n => /^gemini/.test(n) && !/tts|image|live|audio|embedding|robotics|computer/.test(n));
+    .filter(n => /^(gemini|gemma)/.test(n) && !/tts|image|live|audio|embedding|robotics|computer|transcribe|nano|banana|omni|research|antigravity/.test(n));
   const score = (n) => { const v = parseFloat((n.match(/gemini-(\d+(\.\d+)?)/) || [0, 0])[1]); return (n.includes("flash") ? 1000 : 0) + v * 10 - (n.includes("lite") ? 3 : 0) - (/preview|exp/.test(n) ? 50 : 0) - (/-\d{3,}$|latest/.test(n) ? 1 : 0); };
   ms.sort((a, b) => score(b) - score(a));
   if (!ms.length) throw new Error("Tu clave no tiene modelos disponibles");
   S._models = ms; return ms;
 }
 function fetchT(url, opt, ms) { const ac = new AbortController(); const t = setTimeout(() => ac.abort(), ms); return fetch(url, Object.assign({}, opt, { signal: ac.signal })).finally(() => clearTimeout(t)); }
-// Prueba varios modelos a la vez con un mensaje mínimo y se queda con el mejor que responde
-async function geminiPick() {
-  const c = S.data.config; const ms = (await geminiModels()).slice(0, 10);
-  const ok = [];
-  await Promise.all(ms.map(async m => {
-    try {
-      const r = await fetchT(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${encodeURIComponent(c.geminiKey)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "ok" }] }], generationConfig: { maxOutputTokens: 256 } }) }, 15000);
-      if (r.ok) ok.push(m);
-    } catch (e) { }
-  }));
-  if (!ok.length) return null;
-  ok.sort((a, b) => ms.indexOf(a) - ms.indexOf(b));
-  const best = ok.find(m => !m.includes("lite")) || ok[0];
-  S._model = best; c.geminiAuto = best; save(); return best;
+// Cadena de modelos gratis: si uno está saturado (503), sin cupo (429) o tarda, pasa al siguiente.
+// Gemma usa la misma clave de Gemini pero con cupo aparte. Si todo Google falla, usa el respaldo (Groq/OpenRouter) en el servidor.
+const IA_CADENA = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-flash-lite-latest", "gemini-3.6-flash", "gemini-flash-latest", "gemma-4-31b-it", "gemma-4-26b-a4b-it"];
+async function iaModelos(conTools) {
+  const c = S.data.config; let disp = [];
+  try { disp = await geminiModels(); } catch (e) { if (/key|clave|API_KEY|permission/i.test(e.message)) throw e; }
+  let base = c.geminiModelo ? [c.geminiModelo, ...IA_CADENA] : IA_CADENA.slice();
+  if (disp.length) { base = base.filter(m => disp.includes(m)); if (base.length < 3) base = base.concat(disp.filter(m => !base.includes(m)).slice(0, 3)); }
+  const pref = S._model && base.includes(S._model) ? [S._model] : [];
+  let ms = [...new Set([...pref, ...base])];
+  if (conTools) ms = ms.filter(m => !/^gemma/.test(m));
+  return ms;
 }
-async function geminiModel() { const c = S.data.config; return c.geminiModelo || S._model || c.geminiAuto || await geminiPick(); }
-async function callModel(model, body) {
-  const c = S.data.config;
-  const r = await fetchT(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(c.geminiKey)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }, 60000);
-  const j = await r.json();
-  if (r.ok) { const t = (((j.candidates || [])[0] || {}).content || {}).parts; return { ok: true, text: t ? t.map(p => p.text || "").join("") : "(sin respuesta)" }; }
-  return { ok: false, status: r.status, msg: j.error ? j.error.message : "" };
+function iaBodyPara(model, body) {
+  if (!/^gemma/.test(model)) return body;
+  const b = JSON.parse(JSON.stringify(body));
+  if (b.systemInstruction) {
+    const sys = (b.systemInstruction.parts || []).map(p => p.text || "").join("\n"); delete b.systemInstruction;
+    const first = (b.contents || []).find(x => x.role === "user"); if (first) first.parts.unshift({ text: sys + "\n\n---\n" });
+  }
+  if (b.generationConfig) delete b.generationConfig.responseMimeType;
+  return b;
+}
+const iaTexto = (j) => ((((j.candidates || [])[0] || {}).content || {}).parts || []).filter(p => !p.thought).map(p => p.text || "").join("");
+async function geminiRaw(body, opts = {}) {
+  const c = S.data.config; if (!c.geminiKey) throw new Error("Falta la clave de Gemini (Configuración)");
+  const ms = await iaModelos(!!body.tools); const t0 = Date.now(); let ultimo = "", n = 0;
+  for (const m of ms) {
+    if (n >= (opts.max || 6) || Date.now() - t0 > (opts.total || 90000)) break;
+    n++; let r, j;
+    try {
+      r = await fetchT(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${encodeURIComponent(c.geminiKey)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(iaBodyPara(m, body)) }, opts.ms || 35000);
+      j = await r.json();
+    } catch (e) { ultimo = e.name === "AbortError" ? "tardó demasiado" : "sin conexión"; if (!navigator.onLine) break; continue; }
+    if (r.ok) { const t = iaTexto(j); if (t.trim()) { S._model = m; if (!c.geminiModelo) c.geminiAuto = m; return t; } ultimo = "respuesta vacía"; continue; }
+    const msg = j && j.error ? j.error.message || "" : "";
+    if ((r.status === 400 || r.status === 401 || r.status === 403) && /api key|api_key|clave|permission|unauthori/i.test(msg)) throw new Error(msg || "La clave no es válida");
+    ultimo = r.status === 429 ? "llegaste al límite gratis" : r.status === 503 ? "Google está saturado" : r.status === 404 ? "modelo dado de baja" : (msg || "error " + r.status);
+    if (S._model === m) S._model = null;
+  }
+  const e = new Error(ultimo || "no respondió"); e.iaFallo = true; throw e;
+}
+// Respaldo en el servidor (función asesor-ia): usa Groq u OpenRouter con las claves guardadas en Supabase.
+async function iaRespaldo(contents, system, opts) {
+  if (typeof sb === "undefined" || !sb || !S.user) return null;
+  const { data } = await sb.auth.getSession(); if (!data || !data.session) return null;
+  const msgs = contents.map(x => ({ role: x.role === "model" ? "assistant" : "user", text: (x.parts || []).map(p => p.text || "").join("") }));
+  const r = await fetchT(CLOUD.url + "/functions/v1/asesor-ia", { method: "POST", headers: { "Content-Type": "application/json", apikey: CLOUD.key, Authorization: "Bearer " + data.session.access_token }, body: JSON.stringify({ hogar: S.hogar, system: system || "", mensajes: msgs, json: !!opts.json, temp: opts.temp ?? 0.4 }) }, 110000);
+  const j = await r.json().catch(() => ({}));
+  if (r.ok && j.text) { S._model = j.modelo; return j.text; }
+  return null;
+}
+async function iaEstadoRespaldo() {
+  const el = $("#iaRespaldoEst"); if (!el || typeof sb === "undefined" || !sb || !S.user) return;
+  try {
+    const { data } = await sb.auth.getSession(); if (!data || !data.session) return;
+    const r = await fetchT(CLOUD.url + "/functions/v1/asesor-ia", { method: "POST", headers: { "Content-Type": "application/json", apikey: CLOUD.key, Authorization: "Bearer " + data.session.access_token }, body: '{"tipo":"estado"}' }, 15000);
+    const j = await r.json(); if (!r.ok) return;
+    const on = [j.groq && "Groq", j.openrouter && "OpenRouter"].filter(Boolean);
+    el.innerHTML = on.length ? `<span class="pill green">✔ IA de respaldo activa: ${on.join(" y ")}</span>` : `<span class="mut">⚪ IA de respaldo todavía sin activar (falta la clave GROQ_API_KEY u OPENROUTER_API_KEY en los secretos de Supabase).</span>`;
+  } catch (e) { }
 }
 async function geminiAsk(contents, system, opts = {}) {
   const c = S.data.config; if (!c.geminiKey) throw new Error("Falta la clave de Gemini (Configuración)");
   const body = { contents, generationConfig: { temperature: opts.temp ?? 0.4, maxOutputTokens: 8192 } };
   if (opts.json) body.generationConfig.responseMimeType = "application/json";
   if (system) body.systemInstruction = { parts: [{ text: system }] };
-  for (let intento = 0; intento < 2; intento++) {
-    const model = intento === 0 ? await geminiModel() : await geminiPick();
-    if (!model) break;
-    let res;
-    try { res = await callModel(model, body); } catch (e) { res = { ok: false, status: 0, msg: e.name === "AbortError" ? "tardó demasiado" : "sin conexión" }; }
-    if (res.ok) { S._model = model; return res.text; }
-    if (res.status === 400 || res.status === 403) throw new Error(res.msg || "La clave no es válida");
-    if (c.geminiModelo) throw new Error(res.msg);
-    S._model = null; c.geminiAuto = null;
+  try { return await geminiRaw(body); }
+  catch (e) {
+    if (!e.iaFallo) throw e;
+    const conImg = contents.some(x => (x.parts || []).some(p => p.inlineData));
+    if (!conImg) { try { const t = await iaRespaldo(contents, system, opts); if (t) return t; } catch (e2) { } }
+    throw new Error(`No pude responder ahora: ${e.message}. Probá de nuevo en unos minutos.`);
   }
-  throw new Error("Gemini está muy ocupado o llegaste al límite gratis por ahora. Probá de nuevo en unos minutos.");
+}
+// Datos calculados para "¿cuánto préstamo pido y qué cuota puedo pagar?" (la IA no tiene que hacer la cuenta)
+function ctxPrestamoNuevo(R, k, A) {
+  try {
+    const prox = R.proy.slice(k, k + 14); if (!prox.length) return "";
+    const rojo = prox.slice(0, 2).map(x => ({ mes: x.mes, J: x.J, falta: Math.max(0, -x.J) }));
+    const falta = Math.round(rojo.reduce((s, x) => s + x.falta, 0));
+    const desp = prox.slice(2, 14); const peor = desp.length ? desp.reduce((a, x) => x.J < a.J ? x : a, desp[0]) : null;
+    const aguanta = peor ? Math.max(0, Math.round(peor.J)) : 0;
+    const tope = Math.max(0, Math.min(A.cuotaMax || 0, aguanta));
+    const teas = R.prestamos.filter(x => x.i && x.i.ok && x.i.tea).map(x => ({ n: x.p.nombre, t: x.i.tea }));
+    const ref = teas.length ? teas.reduce((a, x) => x.t > a.t ? x : a, teas[0]) : null;
+    const L = [`\n## Préstamo nuevo para cubrir los meses en rojo (calculado por la app; usá estos números, no los recalcules)`];
+    L.push(`Lo que queda en ${rojo.map(x => `${E.mesLargo(x.mes)}: ${fmt(Math.round(x.J))}`).join(" · ")}. ${falta ? "Para cubrir este mes y el que viene hacen falta $ " + fmt(falta) + "." : "Este mes y el que viene no cierran en rojo: no hace falta un préstamo para cubrirlos."}`);
+    L.push(`Cuota nueva máxima recomendada por la app (la mitad de lo que sobra en promedio): $ ${fmt(A.cuotaMax || 0)}. Lo que sobra en el peor de los 12 meses siguientes, ya pagando los préstamos actuales: $ ${fmt(aguanta)}${peor ? " (" + E.mesLargo(peor.mes) + ")" : ""}. Cuota tope segura (la menor de las dos): $ ${fmt(tope)}.`);
+    if (ref) {
+      const im = Math.pow(1 + ref.t, 1 / 12) - 1; const cuota = (P, n) => P * im / (1 - Math.pow(1 + im, -n)); const cap = (c, n) => c * (1 - Math.pow(1 + im, -n)) / im;
+      L.push(`Tasa de referencia: TEA ${(ref.t * 100).toFixed(1)}% (la de "${ref.n}", el préstamo más caro que ya tienen; la tasa real la da el banco por escrito).`);
+      if (falta) L.push(`Cuota para pedir $ ${fmt(falta)}: ` + [12, 18, 24].map(n => `${n} meses ≈ $ ${fmt(Math.round(cuota(falta, n)))}`).join(" · ") + ".");
+      if (tope) L.push(`Lo máximo que se puede pedir con la cuota tope de $ ${fmt(tope)}: ` + [12, 18, 24].map(n => `${n} meses ≈ $ ${fmt(Math.round(cap(tope, n) / 100) * 100)}`).join(" · ") + ".");
+    }
+    L.push(`Cómo responder si preguntan cuánto préstamo pedir o qué cuota pueden pagar: decí el monto que hace falta, la cuota tope segura y qué plazo la respeta. Si la cuota tope es 0 o la cuota del faltante la supera, decilo claro: un préstamo nuevo los complica; proponé primero mínimos en todas las tarjetas, recortar gastos o refinanciar en la app. Recordá que la tasa y el costo total los tiene que dar el banco por escrito antes de firmar.`);
+    return L.join("\n");
+  } catch (e) { return ""; }
 }
 function contextoIA() {
   const d = S.data, R = S.R, m = S.mes, A = E.asesor(d, R, m), TC = d.config.tc; const k = R.months.indexOf(m);
@@ -1400,6 +1462,7 @@ function contextoIA() {
   L1.push(`\nComida: ${fmt(A.comida)} de presupuesto ${fmt(d.config.presComida)} (tope ${fmt(d.config.topeComida)}).`);
   L1.push(`\n## Ahorro\nFondo de emergencia: ${fmt(A.fondo)} de ${fmt(A.metaFondo)}. Metas: ` + d.ahorro.map(a => `${a.nombre} ${a.moneda} ${fmt(+a.ahorrado || 0)} de ${a.objetivo ? fmt(+a.objetivo) : "sin objetivo"}`).join("; "));
   L1.push(`Sobra lo que queda del mes: reservar ${fmt(A.reserva)} para meses flojos, ${fmt(A.aFondo)} al fondo, ${fmt(A.aMetas)} a metas. Cuota nueva máxima recomendada: ${fmt(A.cuotaMax)} por mes.`);
+  L1.push(ctxPrestamoNuevo(R, k, A));
   L1.push(`\n## Avisos\n` + A.avisos.map(a => "- " + a.txt).join("\n"));
   L1.push(`\n## Últimos movimientos cargados\n` + d.movimientos.slice(0, 25).map(mv => `${mv.fecha} ${mv.tipo} ${mv.descripcion} ${mv.moneda} ${mv.monto} (${mv.medio}${mv.cuotas > 1 ? ", " + mv.cuotas + " cuotas" : ""})`).join("\n"));
   if (typeof contextoFinanzas === "function") L1.push(contextoFinanzas());
@@ -2304,12 +2367,8 @@ async function buscarBeneficios(manual) {
 Priorizá descuentos de uso cotidiano: supermercados, combustible, farmacias, gastronomía, cines, transporte, telepeaje. Incluí días de la semana, % y topes. Solo beneficios que se puedan verificar en fuentes (sitio del banco o páginas de descuentos uruguayas).
 Respondé SOLO un JSON (sin texto antes ni después): {"beneficios":[{"tarjetas":["c1"],"dias":[1,2],"rubro":"uno de: ${Object.keys(RUBROS).join(", ")}","detalle":"texto corto","pct":10,"tope":500,"topeTxt":"tope $500 por mes","hasta":"YYYY-MM-DD o null","fuente":"sitio web"}]}. dias: 1=lunes ... 7=domingo; [] = todos los días.`;
   try {
-    const c = d.config; const model = await geminiModel();
     const body = { contents: [{ role: "user", parts: [{ text: prompt }] }], tools: [{ google_search: {} }], generationConfig: { temperature: 0.2, maxOutputTokens: 8192 } };
-    let r = await fetchT(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(c.geminiKey)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }, 90000);
-    let j = await r.json();
-    if (!r.ok) throw new Error(j.error ? j.error.message : "Error de Gemini");
-    const txt = (((j.candidates || [])[0] || {}).content || {}).parts ? j.candidates[0].content.parts.map(p => p.text || "").join("") : "";
+    const txt = await geminiRaw(body, { ms: 90000, total: 150000 });
     const pj = parseJSON(txt); const arr = pj && Array.isArray(pj.beneficios) ? pj.beneficios : [];
     const ids = d.tarjetas.map(t => t.id);
     S._bProp = arr.filter(b => b && b.detalle && Array.isArray(b.tarjetas) && b.tarjetas.some(x => ids.includes(x))).map(b => {
@@ -2345,12 +2404,9 @@ async function autoCotizaciones(force) {
   if (!force && c.cotiz && c.cotiz.fecha === todayISO()) return;
   S._cotBusy = true;
   try {
-    const model = await geminiModel();
     const prompt = `Buscá en internet las cotizaciones de HOY (${todayISO()}) en Uruguay: 1) dólar billete del BROU (compra y venta), 2) valor de la Unidad Indexada (UI) de hoy publicado por el INE/BCU. Respondé SOLO un JSON: {"dolar_compra":0,"dolar_venta":0,"ui":0,"fecha_dato":"YYYY-MM-DD","fuente":"sitio"}`;
     const body = { contents: [{ role: "user", parts: [{ text: prompt }] }], tools: [{ google_search: {} }], generationConfig: { temperature: 0, maxOutputTokens: 2048 } };
-    const r = await fetchT(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(c.geminiKey)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }, 60000);
-    const j = await r.json(); if (!r.ok) throw new Error(j.error ? j.error.message : "Error de Gemini");
-    const txt = (((j.candidates || [])[0] || {}).content || {}).parts ? j.candidates[0].content.parts.map(p => p.text || "").join("") : "";
+    const txt = await geminiRaw(body, { ms: 60000, total: 120000 });
     const pj = parseJSON(txt) || {}; const venta = +pj.dolar_venta, ui = +pj.ui; const cambios = [];
     if (venta > 25 && venta < 80) { if (Math.abs(venta - (+c.tc || 0)) > 0.005) cambios.push(`dólar ${fmt(c.tc, 2)} → ${fmt(venta, 2)}`); c.tc = Math.round(venta * 100) / 100; }
     if (ui > 4 && ui < 12) { if (Math.abs(ui - (+c.ui || 0)) > 0.00005) cambios.push(`UI ${fmt(c.ui, 4)} → ${fmt(ui, 4)}`); c.ui = Math.round(ui * 10000) / 10000; }
@@ -3555,11 +3611,8 @@ function bindGestiones(root) {
 // ---------- 5) PLANES DE CELULAR E INTERNET
 const RX_TEL = /celular|internet|antel|movistar|claro|tel[eé]fono|fibra/i;
 async function buscarWeb(prompt) {
-  const c = S.data.config, model = await geminiModel();
   const body = { contents: [{ role: "user", parts: [{ text: prompt }] }], tools: [{ google_search: {} }], generationConfig: { temperature: 0.2, maxOutputTokens: 8192 } };
-  const r = await fetchT(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(c.geminiKey)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }, 90000);
-  const j = await r.json(); if (!r.ok) throw new Error(j.error ? j.error.message : "Error de Gemini");
-  return (((j.candidates || [])[0] || {}).content || {}).parts ? j.candidates[0].content.parts.map(p => p.text || "").join("") : "";
+  return await geminiRaw(body, { ms: 90000, total: 150000 });
 }
 function planesHTML() {
   const F = S.data.fijos.filter(f => RX_TEL.test(f.nombre) && !(f.hasta && f.hasta < todayKey())); if (!F.length) return "";
@@ -4731,12 +4784,9 @@ function personaDe(nombre, tipo) {
   return hit || (n ? n.split(/\s+/)[0].replace(/^./, c => c.toUpperCase()) : "?");
 }
 async function extraerDocumento(adjs) {
-  const c = S.data.config, model = await geminiModel();
   const prompt = `Son fotos (frente y/o dorso) de UN documento uruguayo. Devolvé SOLO este JSON: {"tipoDoc":"${Object.keys(TIPOS_DOC).join("|")}","nombre":"nombres y apellidos del titular (si es del auto, vacío)","vence":"YYYY-MM-DD o vacío si no tiene vencimiento"}. NO incluyas números de documento, de cédula, de pasaporte ni ningún otro número personal.`;
   const body = { contents: [{ role: "user", parts: [{ text: prompt }, ...adjs.map(f => ({ inlineData: { mimeType: f.mime, data: f.data } }))] }], generationConfig: { temperature: 0, responseMimeType: "application/json" } };
-  const r = await fetchT(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(c.geminiKey)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }, 90000);
-  const j = await r.json(); if (!r.ok) throw new Error(j.error ? j.error.message : "Error de Gemini");
-  const t = j.candidates[0].content.parts.map(p => p.text || "").join(""); return JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1));
+  const t = await geminiRaw(body, { ms: 90000, total: 150000 }); return JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1));
 }
 async function subirFotoDocumento(files) {
   const fs = [...files].slice(0, 4); if (!fs.length) return;
@@ -5271,10 +5321,8 @@ function jBindCargar(r) {
 }
 async function jGemini(parts, json) {
   if (!hasKey()) throw new Error("Falta que tus viejos activen el asistente");
-  const model = await geminiModel(), c = S.data.config;
-  const r = await fetchT(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(c.geminiKey)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contents: parts, generationConfig: Object.assign({ temperature: 0.4 }, json ? { responseMimeType: "application/json" } : {}) }) }, 90000);
-  const j = await r.json(); if (!r.ok) throw new Error(j.error ? j.error.message : "Error de la IA");
-  return j.candidates[0].content.parts.map(p => p.text || "").join("");
+  try { return await geminiRaw({ contents: parts, generationConfig: Object.assign({ temperature: 0.4 }, json ? { responseMimeType: "application/json" } : {}) }, { ms: 60000, total: 120000 }); }
+  catch (e) { throw new Error(e.iaFallo ? "La IA está muy ocupada ahora (" + e.message + "). Probá en unos minutos." : e.message); }
 }
 async function jLeerTicket(adj) {
   const t = await jGemini([{ role: "user", parts: [{ text: `Es un ticket de compra de un adolescente en Uruguay. Devolvé SOLO JSON: {"fecha":"YYYY-MM-DD","comercio":"","items":[{"p":"producto","total":0,"cat":"${TCATS.map(c => c[0]).join("|")}"}]}. Categorías: golosinas = caramelos, chicles, alfajores, chocolates, galletitas, papitas, refrescos, gomitas; comida = hamburguesa, pizza, sándwich, almuerzo; cuidado = desodorante, shampoo, perfume; cole = útiles, fotocopias. Si no ves la fecha usá ${todayISO()}. Totales en pesos uruguayos.` }, { inlineData: { mimeType: adj.mime, data: adj.data } }] }], true);
