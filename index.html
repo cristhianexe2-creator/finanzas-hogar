@@ -471,6 +471,8 @@ const Engine = (() => {
     // ----- proyección
     const prefijos = [["Sueldo", "Sueldo"], ["Aguinaldo", "Aguinaldo"], ["SRV", "SRV"], ["Licencia", "Licencia"]];
     let acum = 0;
+    let ajustes = []; try { ajustes = ajusteIRPF(data); } catch (e) { ajustes = []; }
+    R.ajustesIRPF = ajustes;
     M.forEach((m, n) => {
       let B = 0; const detIng = [];
       data.ingresos.forEach(ig => {
@@ -479,6 +481,12 @@ const Engine = (() => {
         const pf = prefijos.find(([p]) => String(ig.nombre).startsWith(p));
         if (pf && movs.some(mv => mv.src.tipo === pf[1] && mv.src.persona === ig.persona && mv.mes === m)) { detIng.push({ nombre: ig.nombre, v, reemplazado: true }); return; }
         B += v; detIng.push({ nombre: ig.nombre, v });
+      });
+      ajustes.forEach(a => {
+        if (a.mesCobro !== m || !a.extra) return;
+        const nombre = `Sueldo ${a.persona} – ajuste IRPF de fin de año (estimado)`;
+        if (movs.some(mv => mv.src.tipo === "Sueldo" && mv.src.persona === a.persona && mv.mes === m)) { detIng.push({ nombre, v: -a.extra, reemplazado: true }); return; }
+        B -= a.extra; detIng.push({ nombre, v: -a.extra, irpf: true });
       });
       const C = movs.filter(mv => mv.mes === m && mv.src.tipo && mv.src.tipo !== "Gasto").reduce((s, mv) => s + mv.cash, 0);
       const E = R.cards.reduce((s, ci) => s + ci.res.filter(o => o.mesPago === m).reduce((a, o) => a + o.totEq, 0), 0);
@@ -620,13 +628,110 @@ const Engine = (() => {
       precioAuto, viaje, capMsg, avisos: av, comida: com, cats };
   }
 
+  // ----- IRPF: ajuste anual de diciembre (BPS, comunicado 21/2026) a partir del NOMINAL de los recibos
+  const IRPF_AJ = { bpc: 6864, franjas: [[0, 7, 0], [7, 10, 0.10], [10, 15, 0.15], [15, 30, 0.24], [30, 50, 0.25], [50, 75, 0.27], [75, 115, 0.31], [115, Infinity, 0.36]], fonasa: 0.06 };
+  function irpfEscala(x, meses) { // meses = 1 (escala mensual) o 12 (escala anual)
+    const B = IRPF_AJ.bpc * meses; let t = 0, top = 0;
+    for (const [d, h, r] of IRPF_AJ.franjas) { const lo = d * B, hi = h * B; if (x > lo) { t += (Math.min(x, hi) - lo) * r; top = r; } }
+    return { t, top };
+  }
+  const numUYs = (s) => { s = String(s || "").trim(); if (!s) return 0; if (/,\d{1,2}$/.test(s)) s = s.replace(/\./g, "").replace(",", "."); else s = s.replace(/\./g, "").replace(",", "."); return +s || 0; };
+  // lee un recibo cargado: primero el dato guardado (mv.recibo), si no, la nota "Descuentos: … · Nominal $ …"
+  function reciboDe(mv) {
+    if (!mv) return null;
+    let nominal = 0, ret = [], mesLiq = null;
+    if (mv.recibo && +mv.recibo.nominal) { nominal = +mv.recibo.nominal; ret = (mv.recibo.retenciones || []).map(r => ({ nombre: String(r.nombre || ""), monto: +r.monto || 0 })); mesLiq = mv.recibo.mesLiquidado || null; }
+    else {
+      const nota = String(mv.nota || ""), mN = nota.match(/Nominal\s*\$\s*([\d.,]+)/i);
+      if (!mN) return null; nominal = numUYs(mN[1]);
+      const mD = nota.match(/Descuentos:\s*(.*?)(?:\s*·\s*Nominal|$)/i);
+      if (mD) ret = mD[1].split(";").map(x => { const p = x.match(/^\s*(.*?):\s*\$\s*([\d.,]+)/); return p ? { nombre: p[1], monto: numUYs(p[2]) } : null; }).filter(Boolean);
+    }
+    if (!(nominal > 0)) return null;
+    if (!mesLiq) {
+      const mL = String(mv.descripcion || "").toLowerCase().match(/liquidaci[oó]n\s+([a-zé]+)\s+(\d{4})/);
+      const nombres = MESES.concat(["septiembre"]);
+      if (mL && nombres.includes(mL[1])) { const i = mL[1] === "septiembre" ? 9 : MESES.indexOf(mL[1]) + 1; mesLiq = mL[2] + "-" + String(i).padStart(2, "0"); }
+      else { const f = parseD(mv.fecha); if (f) mesLiq = mv.tipo === "Sueldo" ? addM(dKey(f), -1) : dKey(f); }
+    }
+    const suma = (re) => ret.filter(r => re.test(r.nombre)).reduce((s, r) => s + r.monto, 0);
+    const irpfLinea = ret.some(r => /irpf/i.test(r.nombre));
+    return { nominal, mesLiq, irpf: suma(/irpf/i), irpfLinea, aportes: suma(/montep|jubil|aporte|snis|fonasa|seguro nac|frl|reconv/i), aportesLinea: ret.some(r => /montep|jubil|snis|fonasa/i.test(r.nombre)), liquido: num(mv.monto), mv };
+  }
+  function ajusteIRPF(data) {
+    const out = [], B = IRPF_AJ.bpc;
+    const movs = data.movimientos || [];
+    const personas = [...new Set(movs.filter(m => m.tipo === "Aguinaldo").map(m => m.persona))];
+    for (const persona of personas) {
+      const recs = movs.filter(m => m.persona === persona && ["Sueldo", "Aguinaldo", "SRV"].includes(m.tipo)).map(m => Object.assign(reciboDe(m) || {}, { tipo: m.tipo, ok: !!reciboDe(m), mv: m }));
+      const aguD = recs.filter(r => r.ok && r.tipo === "Aguinaldo" && r.mesLiq && r.mesLiq.slice(5) === "12").sort((a, b) => a.mesLiq < b.mesLiq ? 1 : -1)[0];
+      if (!aguD) continue;
+      const Y = aguD.mesLiq.slice(0, 4), enAnio = (r) => r.mesLiq && r.mesLiq.slice(0, 4) === Y;
+      const sueldos = recs.filter(r => r.ok && r.tipo === "Sueldo" && enAnio(r)).sort((a, b) => a.mesLiq < b.mesLiq ? -1 : 1);
+      if (!sueldos.length) continue;
+      const ult = sueldos.filter(r => +r.mesLiq.slice(5) <= 11).pop() || sueldos[sueldos.length - 1];
+      const aportesDe = (r) => r.aportesLinea ? r.aportes : r.nominal * (0.15 + IRPF_AJ.fonasa + 0.001);
+      const tasaM = ult.nominal <= 15 * B ? 0.14 : 0.08;
+      // deducción mensual que usa tu empleador: sale de tu propio recibo (IRPF calculado sobre nominal + 6% menos lo retenido)
+      const baseM = (n) => n > 10 * B ? n * 1.06 : n;
+      const dedMes = ult.irpfLinea ? Math.max(0, irpfEscala(baseM(ult.nominal), 1).t - ult.irpf) : aportesDe(ult) * tasaM;
+      const irpfMesDe = (r) => r.irpfLinea ? r.irpf : Math.max(0, irpfEscala(baseM(r.nominal), 1).t - dedMes);
+      const porMes = {}; sueldos.forEach(r => { porMes[r.mesLiq] = r; });
+      let rentas = 0, retenido = 0, supuestos = 0; const mesesDet = [];
+      for (let i = 1; i <= 12; i++) {
+        const k = Y + "-" + String(i).padStart(2, "0"), r = porMes[k], usa = r || ult;
+        if (!r) supuestos++;
+        rentas += usa.nominal;
+        if (i <= 11) retenido += irpfMesDe(usa);
+        mesesDet.push({ mes: k, nominal: usa.nominal, irpf: i <= 11 ? irpfMesDe(usa) : null, real: !!r });
+      }
+      const notas = [];
+      // SRV u otra partida anual cobrada en el año
+      let srvNom = 0, srvAport = 0, srvRet = 0;
+      const srv = recs.filter(r => r.tipo === "SRV" && (r.ok ? enAnio(r) : String(r.mv.fecha || "").slice(0, 4) === Y));
+      srv.forEach(r => {
+        if (!r.ok) { notas.push(`El SRV del ${r.mv.fecha} está cargado sin el nominal; no entra en la cuenta.`); return; }
+        srvNom += r.nominal; srvAport += aportesDe(r);
+        if (r.irpfLinea) srvRet += r.irpf;
+        else if (porMes[addM(r.mesLiq, 1)]) { /* el IRPF del SRV ya está en el recibo del mes siguiente */ }
+        else srvRet += Math.max(0, irpfEscala(baseM(ult.nominal + r.nominal), 1).t - irpfEscala(baseM(ult.nominal), 1).t - aportesDe(r) * 0.08);
+      });
+      if (!srv.length && (data.ingresos || []).some(ig => ig.persona === persona && /^SRV/.test(String(ig.nombre)))) notas.push("No está cargado el recibo del SRV de este año: si lo cobraste, el ajuste suele ser algo menor. Cargalo para afinar.");
+      rentas += srvNom;
+      // aguinaldos del año (junio + diciembre)
+      const aguJ = recs.filter(r => r.ok && r.tipo === "Aguinaldo" && r.mesLiq === Y + "-06")[0];
+      const aguNom = aguD.nominal + (aguJ ? aguJ.nominal : aguD.nominal);
+      if (!aguJ) notas.push("Supuse que el medio aguinaldo de junio fue igual al de diciembre. Con el recibo de junio queda exacto.");
+      const aportAgu = aportesDe(aguD) + (aguJ ? aportesDe(aguJ) : aportesDe(aguD));
+      // cuenta anual del BPS
+      const tasaDedA = rentas <= 180 * B ? 0.14 : 0.08;
+      const esc = irpfEscala(rentas, 12);
+      const dedA = 12 * dedMes + (aportAgu + srvAport) * tasaDedA;
+      const impRentas = Math.max(0, esc.t - dedA);
+      const impAgu = aguNom * esc.top;
+      retenido += srvRet;
+      const ajuste = impRentas + impAgu - retenido;
+      const tope = 0.20 * (porMes[Y + "-12"] || ult).nominal;
+      const retDic = Math.max(0, Math.min(ajuste, tope));
+      const normal = irpfMesDe(ult);
+      const extra = Math.round(retDic - normal);
+      const mesCobro = addM(Y + "-12", 1);
+      const real = movs.find(m => m.persona === persona && m.tipo === "Sueldo" && String(m.fecha || "").slice(0, 7) === mesCobro);
+      out.push({ persona, anio: +Y, mesCobro, extra, retDic: Math.round(retDic), normal: Math.round(normal), ajuste: Math.round(ajuste), tope: Math.round(tope), topeAplicado: ajuste > tope,
+        rentas: Math.round(rentas), marginal: esc.top, impRentasBruto: Math.round(esc.t), dedA: Math.round(dedA), tasaDedA, impRentas: Math.round(impRentas), aguNom: Math.round(aguNom), impAgu: Math.round(impAgu),
+        retenido: Math.round(retenido), supuestos, ultMes: ult.mesLiq, ultNominal: ult.nominal, ultLiquido: ult.liquido, srvNom: Math.round(srvNom), notas, meses: mesesDet,
+        realMonto: real ? num(real.monto) : null });
+    }
+    return out;
+  }
+
   const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "setiembre", "octubre", "noviembre", "diciembre"];
   const MESC = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "set", "oct", "nov", "dic"];
   function mesLargo(k) { const { y, m } = ym(k); return MESES[m - 1] + " " + y; }
   function mesCorto(k) { const { y, m } = ym(k); return MESC[m - 1] + " " + String(y).slice(2); }
   function fmt(x, d = 0) { if (!isFinite(x)) x = 0; return Number(x).toLocaleString("es-UY", { minimumFractionDigits: d, maximumFractionDigits: d }); }
 
-  return { compute, categorias, comida, asesor, cardRow, movRow, fijoMonto, ingresoMonto, prestamoInfo, addM, diffM, mesLargo, mesCorto, fmt, MESES, ym, has, num, r2 };
+  return { compute, categorias, comida, asesor, cardRow, movRow, fijoMonto, ingresoMonto, prestamoInfo, ajusteIRPF, reciboDe, addM, diffM, mesLargo, mesCorto, fmt, MESES, ym, has, num, r2 };
 })();
 if (typeof module !== "undefined") module.exports = Engine;
 
@@ -1121,6 +1226,45 @@ function vFijos() {
 }
 function bindFijos() { $("#addFijo").onclick = () => { S.data.fijos.push({ nombre: "Nuevo gasto", categoria: "Servicios del hogar", persona: yo(), moneda: "UYU", monto: null, frecuencia: "Mensual", desde: S.mes, medio: "Caja de ahorro BROU" }); commit(); }; }
 
+// ---------- IRPF: aviso del ajuste anual de diciembre (sale del NOMINAL de tus recibos)
+function irpfAjusteHTML() {
+  const lista = ((S.R && S.R.ajustesIRPF) || []).filter(a => a.mesCobro >= todayKey() || a.realMonto === null);
+  if (!lista.length) return "";
+  const pct = (x) => Math.round(x * 100) + "%";
+  return lista.map(a => {
+    const sube = a.extra > 0, liqEst = a.ultLiquido - a.extra;
+    const tit = sube ? `En el sueldo que cobrás en ${E.mesLargo(a.mesCobro)} te retienen unos ${money(a.extra)} más de IRPF`
+      : (a.extra < 0 ? `En ${E.mesLargo(a.mesCobro)} te retienen unos ${money(-a.extra)} menos de IRPF` : `En ${E.mesLargo(a.mesCobro)} el IRPF queda igual que siempre`);
+    const real = a.realMonto !== null ? `<div class="small" style="margin-top:6px">Ya cargaste el recibo real de ${E.mesLargo(a.mesCobro)}: líquido ${money(a.realMonto)} (el estimado era ${money(liqEst)}).</div>` : "";
+    const fila = (l, v, cls) => `<div class="rowbar"><span class="n">${l}</span><span class="v ${cls || ""}">${v}</span></div>`;
+    return `<div class="card" style="margin-bottom:16px;border-left:4px solid #F59E0B"><h3>🧾 Ajuste del IRPF de fin de año · ${esc(a.persona)}</h3>
+    <div style="font-size:16px;font-weight:600;margin-bottom:6px">${tit}.</div>
+    <div class="grid g3">
+      <div class="card kpi k-blue"><div class="lab">Líquido de siempre</div><div class="val">${money(a.ultLiquido)}</div><div class="foot">recibo de ${E.mesLargo(a.ultMes)}</div></div>
+      <div class="card kpi k-violet"><div class="lab">IRPF de ese mes</div><div class="val">${money(a.retDic)}</div><div class="foot">en vez de ${money(a.normal)}</div></div>
+      <div class="card kpi ${sube ? "k-amber" : "k-green"}"><div class="lab">Líquido estimado</div><div class="val">${money(liqEst)}</div><div class="foot">${E.mesLargo(a.mesCobro)}</div></div>
+    </div>${real}
+    <details style="margin-top:10px"><summary class="small" style="cursor:pointer;font-weight:600">¿De dónde sale?</summary>
+      <div class="small" style="margin:8px 0">Con el sueldo de diciembre, tu empleador hace el <b>ajuste anual del IRPF</b> que pide el BPS: calcula lo que te toca pagar en todo el año y te cobra lo que falta. Todo parte del <b>nominal</b> de tus recibos.</div>
+      ${fila(`1. Sueldos nominales del año${a.srvNom ? " + SRV" : ""}`, money(a.rentas))}
+      ${fila(`2. IRPF del año por franjas (llegás a la del ${pct(a.marginal)})`, money(a.impRentasBruto))}
+      ${fila(`3. Menos deducciones (aportes, FONASA, hijo) × ${pct(a.tasaDedA)}`, "− " + money(a.dedA))}
+      ${fila(`4. Aguinaldos del año ${money(a.aguNom)} nominal × ${pct(a.marginal)}`, "+ " + money(a.impAgu))}
+      ${fila("5. Menos lo que ya te retuvieron de enero a noviembre", "− " + money(a.retenido))}
+      ${fila("<b>IRPF que te cobran en diciembre</b>", `<b>${money(a.retDic)}</b>`)}
+      ${a.topeAplicado ? `<div class="tiny mut">La cuenta daba ${money(a.ajuste)}, pero ese mes no te pueden retener más del 20% del sueldo (${money(a.tope)}). Lo que falte lo ajusta la DGI.</div>` : ""}
+      <div class="tiny mut" style="margin-top:6px">Por qué baja menos de lo que parece: el aguinaldo paga a tu franja más alta, pero una parte la fuiste pagando todo el año, porque cada mes el IRPF se calcula sobre el nominal más un 6%.</div>
+      <div class="tiny mut" style="margin-top:6px">${a.supuestos ? `Supuse que los ${a.supuestos} meses sin recibo cargado fueron como el de ${E.mesLargo(a.ultMes)} (nominal ${money(a.ultNominal)}). ` : ""}${a.notas.map(esc).join(" ")} Es una estimación; el número final lo pone el recibo.</div>
+      <div class="tiny mut" style="margin-top:4px">Fuente: BPS, comunicado 21/2026 sobre el ajuste anual del IRPF.</div>
+    </details>
+    <div class="tiny mut" style="margin-top:8px">💡 Ya está restado en la proyección de ${E.mesLargo(a.mesCobro)}. Cuando cargues ese recibo, se usa el real.</div></div>`;
+  }).join("");
+}
+function contextoAjusteIRPF() {
+  const l = (S.R && S.R.ajustesIRPF) || []; if (!l.length) return "";
+  return "\n## Ajuste anual del IRPF (estimado por la app con el nominal de los recibos)\n" + l.map(a => `${a.persona}: en el sueldo que cobra en ${E.mesLargo(a.mesCobro)} le retienen ≈ $ ${fmt(a.retDic)} de IRPF en vez de $ ${fmt(a.normal)} (≈ $ ${fmt(a.extra)} más). Líquido estimado ≈ $ ${fmt(a.ultLiquido - a.extra)} (normal $ ${fmt(a.ultLiquido)}). Ya está restado en la proyección. ${a.supuestos ? a.supuestos + " meses sin recibo se supusieron iguales al último. " : ""}${a.notas.join(" ")}`).join("\n");
+}
+
 // ---------- INGRESOS
 function vIngresos() {
   const m = S.mes; const p = S.R.proy[S.R.months.indexOf(m)];
@@ -1133,6 +1277,7 @@ function vIngresos() {
   <div class="grid g3" style="margin-bottom:16px"><div class="card kpi k-green"><div class="lab">Estimados del mes</div><div class="val">${money(p.B)}</div><div class="foot">${E.mesLargo(m)}</div></div>
   <div class="card kpi k-blue"><div class="lab">Cobrados (cargados)</div><div class="val">${money(p.C)}</div><div class="foot">sueldos reales y extras</div></div>
   <div class="card kpi k-violet"><div class="lab">Total del mes</div><div class="val">${money(p.D)}</div><div class="foot">lo que usa la proyección</div></div></div>
+  ${irpfAjusteHTML()}
   <div class="card"><h3>💵 Ingresos que se repiten <span class="hint"><button class="btn sm blue" id="addIng">➕ Agregar ingreso</button></span></h3>${edTable("ingresos", S.data.ingresos, cols)}
   <div class="tiny mut" style="margin-top:8px">💡 Si el nombre empieza con Sueldo, Aguinaldo, SRV o Licencia, cuando cargues lo cobrado en Cargar (mismo tipo y persona) ese mes se usa el real.</div></div>`;
 }
@@ -3682,7 +3827,7 @@ function aplicar9(a) {
 }
 
 // ---------- 6) RECIBO DE SUELDO
-function reglasSueldo() { return `RECIBO DE SUELDO: si mandan un recibo de sueldo (foto o PDF), leé el líquido a cobrar, la fecha de cobro, de quién es (persona: Cristhian o Melyna), el mes liquidado y los descuentos. Proponé {"tipo":"recibo_sueldo","persona":"","tipoMov":"Sueldo|Aguinaldo|SRV|Licencia","fechaCobro":"YYYY-MM-DD","mesLiquidado":"YYYY-MM","nominal":0,"liquido":0,"retenciones":[{"nombre":"","monto":0}],"actualizarEstimado":false}. Si no dice la fecha de cobro, usá el día de cobro habitual del mes siguiente al liquidado. En la respuesta: compará el líquido con el ingreso estimado de esa persona en "Ingresos" (si cambia más de 3%, decilo y poné actualizarEstimado true), y compará los descuentos de préstamos (BROU, etc.) con "Préstamos": si una cuota descontada no coincide o aparece un descuento nuevo, avisalo.`; }
+function reglasSueldo() { return `RECIBO DE SUELDO: si mandan un recibo de sueldo (foto o PDF), leé el NOMINAL (total de haberes antes de descuentos), el líquido a cobrar, la fecha de cobro, de quién es (persona: Cristhian o Melyna), el mes liquidado y TODOS los descuentos con su nombre como figura (incluido IRPF, Montepío/aportes, SNIS/FONASA, FRL). Sin el nominal la app no puede estimar el ajuste anual del IRPF. Proponé {"tipo":"recibo_sueldo","persona":"","tipoMov":"Sueldo|Aguinaldo|SRV|Licencia","fechaCobro":"YYYY-MM-DD","mesLiquidado":"YYYY-MM","nominal":0,"liquido":0,"retenciones":[{"nombre":"","monto":0}],"actualizarEstimado":false}. Si no dice la fecha de cobro, usá el día de cobro habitual del mes siguiente al liquidado. En la respuesta: compará el líquido con el ingreso estimado de esa persona en "Ingresos" (si cambia más de 3%, decilo y poné actualizarEstimado true), y compará los descuentos de préstamos (BROU, etc.) con "Préstamos": si una cuota descontada no coincide o aparece un descuento nuevo, avisalo.`; }
 function descRecibo(a) {
   const mes = (a.fechaCobro || todayISO()).slice(0, 7), ya = S.data.movimientos.find(m => m.tipo === (a.tipoMov || "Sueldo") && m.persona === a.persona && (m.fecha || "").slice(0, 7) === mes);
   return `💵 <b>${esc(a.tipoMov || "Sueldo")} de ${esc(a.persona || "?")}</b> · líquido $ ${fmt(+a.liquido || 0, 0)} · cobro ${a.fechaCobro ? fmtDate(a.fechaCobro) : "?"}${a.mesLiquidado ? ` · liquidación de ${E.mesLargo(a.mesLiquidado)}` : ""}${ya ? ` <span class="pill amber">reemplaza el cargado ($ ${fmt(+ya.monto, 0)})</span>` : ""}${a.actualizarEstimado ? " · actualiza el estimado de los próximos meses" : ""}`;
@@ -3696,6 +3841,8 @@ function aplicarRecibo(a) {
   if (ya) { ya.monto = liq; ya.fecha = f; ya.descripcion = desc; ya.nota = ret ? "Descuentos: " + ret : ya.nota; }
   else aplicarAccion({ tipo: "movimiento", tipoMov: tipo, fecha: f, descripcion: desc, categoria: "Ingresos", persona: a.persona, moneda: "UYU", monto: liq, medio: ig ? ig.cuenta : "", cuotas: null });
   if (ret) { const m = d.movimientos.find(x => x.tipo === tipo && x.persona === a.persona && x.fecha === f); if (m) m.nota = "Descuentos: " + ret + (+a.nominal ? ` · Nominal $ ${fmt(+a.nominal, 2)}` : ""); }
+  { const m = d.movimientos.find(x => x.tipo === tipo && x.persona === a.persona && x.fecha === f);
+    if (m && +a.nominal) { m.recibo = { nominal: +a.nominal, liquido: liq, mesLiquidado: a.mesLiquidado || null, retenciones: (a.retenciones || []).filter(r => +r.monto).map(r => ({ nombre: String(r.nombre || ""), monto: +r.monto })) }; if (!ret) m.nota = `Nominal $ ${fmt(+a.nominal, 2)}`; } }
   if (a.actualizarEstimado && ig && tipo === "Sueldo") { const sig = E.addM(f.slice(0, 7), 1); if (!ig.desde || ig.desde < sig) { const nuevo = Object.assign({}, ig, { desde: sig, monto: liq, nota: `Actualizado con el recibo del ${fmtDate(f)}.` }); ig.hasta = f.slice(0, 7); d.ingresos.push(nuevo); } else ig.monto = liq; }
   return true;
 }
@@ -3750,8 +3897,8 @@ Franjas mensuales: ${IRPF_UY.franjas.map(([d, h, t]) => `${h === Infinity ? "má
 Si el nominal supera 10 BPC ($ ${fmt(10 * B)}) se le suma 6% antes de aplicar las franjas.
 Aportes personales: jubilatorio 15%, FONASA (3% hasta 2,5 BPC; arriba 4,5% sin hijos ni cónyuge, 6% con hijos, 6,5% con cónyuge, 8% con hijos y cónyuge), FRL 0,1%.
 Deducciones: (aportes + FONASA + FRL + $ ${fmt(IRPF_UY.hijoMes)} por hijo a cargo —o la mitad si lo deducen los dos padres— + fondo de solidaridad) × 14% si el nominal es ≤ 15 BPC ($ ${fmt(15 * B)}) o × 8% si es mayor. Eso se resta del IRPF calculado.
-Partidas variables como el SRV (compromiso de gestión) se suman al nominal del mes en que se cobran: suben de franja ese mes y el IRPF de ese mes es mucho mayor (por eso el líquido del mes siguiente baja). Aguinaldo: se retiene IRPF a la tasa marginal del mes. A fin de año la DGI hace la liquidación anual: si te retuvieron de más, se puede pedir devolución.
-Datos guardados de Cristhian para el cálculo: FONASA ${c.fonasa}%, hijos a cargo ${c.hijos} deducidos al ${c.pctHijo}%. (Se pueden cambiar en Ingresos → Calculadora de sueldo.)`;
+Partidas variables como el SRV (compromiso de gestión) se suman al nominal del mes en que se cobran: suben de franja ese mes y el IRPF de ese mes es mucho mayor (por eso el líquido del mes siguiente baja). Aguinaldo: el recibo del aguinaldo no trae IRPF. Durante el año, como el IRPF de cada mes se calcula sobre el nominal + 6%, ya se va pagando una parte. Con el sueldo de diciembre (que se cobra en enero) el empleador hace el AJUSTE ANUAL del BPS: impuesto del año sobre los sueldos (escala anual = 12 veces la mensual) menos deducciones, más los aguinaldos × la tasa de la franja más alta, menos lo retenido de enero a noviembre. Eso se retiene en diciembre, con tope del 20% del sueldo de ese mes; lo que sobre o falte lo ajusta la DGI en la declaración. Todo se calcula desde el NOMINAL de los recibos.
+Datos guardados de Cristhian para el cálculo: FONASA ${c.fonasa}%, hijos a cargo ${c.hijos} deducidos al ${c.pctHijo}%. (Se pueden cambiar en Ingresos → Calculadora de sueldo.)${typeof contextoAjusteIRPF === "function" ? contextoAjusteIRPF() : ""}`;
 }
 function reglasIRPF() {
   return `IRPF Y SUELDO NOMINAL: si dan un monto NOMINAL (o preguntan cuánto les queda en mano, cuánto IRPF pagan, en qué franja están, cuánto les queda del SRV/aguinaldo/aumento), pedí el cálculo con {"respuesta":"","acciones":[],"calculo":{"tipo":"sueldo","nominal":0,"extra":0}} ("extra" = partida que se suma ese mes, nominal, opcional; podés agregar "fonasa","hijos","pctHijo" si los dicen). Con el resultado explicá simple: franja, IRPF, aportes y líquido estimado, aclarando que el líquido real puede bajar por otros descuentos (préstamos BROU, etc.). Si quieren cargarlo como ingreso, usá el líquido estimado. Si en un recibo de sueldo ves el % de FONASA o la deducción por hijos, decilo para que lo actualicen en la calculadora.`;
