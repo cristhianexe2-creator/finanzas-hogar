@@ -656,7 +656,7 @@ const Engine = (() => {
     }
     const suma = (re) => ret.filter(r => re.test(r.nombre)).reduce((s, r) => s + r.monto, 0);
     const irpfLinea = ret.some(r => /irpf/i.test(r.nombre));
-    return { nominal, mesLiq, irpf: suma(/irpf/i), irpfLinea, aportes: suma(/montep|jubil|aporte|snis|fonasa|seguro nac|frl|reconv/i), aportesLinea: ret.some(r => /montep|jubil|snis|fonasa/i.test(r.nombre)), liquido: num(mv.monto), mv };
+    return { nominal, mesLiq, ret, irpf: suma(/irpf/i), irpfLinea, aportes: suma(/montep|jubil|aporte|snis|fonasa|seguro nac|frl|reconv/i), aportesLinea: ret.some(r => /montep|jubil|snis|fonasa/i.test(r.nombre)), liquido: num(mv.monto), mv };
   }
   function ajusteIRPF(data) {
     const out = [], B = IRPF_AJ.bpc;
@@ -717,10 +717,25 @@ const Engine = (() => {
       const extra = Math.round(retDic - normal);
       const mesCobro = addM(Y + "-12", 1);
       const real = movs.find(m => m.persona === persona && m.tipo === "Sueldo" && String(m.fecha || "").slice(0, 7) === mesCobro);
+      // desglose del recibo desde el nominal: aportes (se mantienen), IRPF (cambia), otros descuentos (se mantienen)
+      const esAporte = (n) => /montep|jubil|aporte|snis|fonasa|seguro nac|frl|reconv/i.test(n);
+      const lineas = (ult.ret || []).map(r => ({ nombre: r.nombre, monto: r.monto, tipo: /irpf/i.test(r.nombre) ? "irpf" : (esAporte(r.nombre) ? "aporte" : "otro") }));
+      const totDesc = lineas.reduce((t, r) => t + r.monto, 0);
+      const cuadra = lineas.length && Math.abs(ult.nominal - totDesc - ult.liquido) < 2;
+      const gravado = (() => { const mp = lineas.find(r => /montep|jubil/i.test(r.nombre)); return mp ? mp.monto / 0.15 : null; })();
+      const nomU = ult.nominal;
+      const umbrales = [
+        { que: "FONASA", tope: 2.5 * B, txt: `Si el sueldo del mes (sin aguinaldo) pasa de 2,5 BPC, FONASA sube de 3% a 4,5% (6% con hijos a cargo, 8% con hijos y pareja a cargo).`, pasa: nomU > 2.5 * B },
+        { que: "IRPF: mínimo no imponible", tope: 7 * B, txt: "Hasta 7 BPC no se paga IRPF.", pasa: nomU > 7 * B },
+        { que: "IRPF: +6% al nominal", tope: 10 * B, txt: "Si el nominal pasa de 10 BPC, el IRPF de cada mes se calcula sobre el nominal + 6% (es el adelanto del IRPF del aguinaldo).", pasa: nomU > 10 * B },
+        { que: "IRPF: deducciones al 8%", tope: 15 * B, txt: "Si el nominal pasa de 15 BPC, las deducciones (aportes, FONASA, hijos) se descuentan del IRPF al 8% en vez de al 14%.", pasa: nomU > 15 * B },
+        { que: "IRPF: franja del 24%", tope: 15 * B, txt: "La parte del nominal que pasa de 15 BPC paga 24% de IRPF.", pasa: nomU > 15 * B },
+        { que: "IRPF: franja del 25%", tope: 30 * B, txt: "La parte que pasa de 30 BPC paga 25%.", pasa: nomU > 30 * B }
+      ];
       out.push({ persona, anio: +Y, mesCobro, extra, retDic: Math.round(retDic), normal: Math.round(normal), ajuste: Math.round(ajuste), tope: Math.round(tope), topeAplicado: ajuste > tope,
         rentas: Math.round(rentas), marginal: esc.top, impRentasBruto: Math.round(esc.t), dedA: Math.round(dedA), tasaDedA, impRentas: Math.round(impRentas), aguNom: Math.round(aguNom), impAgu: Math.round(impAgu),
         retenido: Math.round(retenido), supuestos, ultMes: ult.mesLiq, ultNominal: ult.nominal, ultLiquido: ult.liquido, srvNom: Math.round(srvNom), notas, meses: mesesDet,
-        realMonto: real ? num(real.monto) : null });
+        realMonto: real ? num(real.monto) : null, lineas, cuadra, gravado: gravado ? Math.round(gravado) : null, umbrales, bpc: B, aportesAgu: Math.round(aportesDe(aguD)), fonasaPct: (() => { const f = lineas.find(r => /snis|fonasa|seguro nac/i.test(r.nombre)); return f && gravado ? Math.round(f.monto / gravado * 1000) / 10 : null; })() });
     }
     return out;
   }
@@ -1226,25 +1241,35 @@ function vFijos() {
 }
 function bindFijos() { $("#addFijo").onclick = () => { S.data.fijos.push({ nombre: "Nuevo gasto", categoria: "Servicios del hogar", persona: yo(), moneda: "UYU", monto: null, frecuencia: "Mensual", desde: S.mes, medio: "Caja de ahorro BROU" }); commit(); }; }
 
-// ---------- IRPF: aviso del ajuste anual de diciembre (sale del NOMINAL de tus recibos)
+// ---------- IRPF: aviso del ajuste anual de diciembre (todo sale del NOMINAL de tus recibos)
 function irpfAjusteHTML() {
   const lista = ((S.R && S.R.ajustesIRPF) || []).filter(a => a.mesCobro >= todayKey() || a.realMonto === null);
   if (!lista.length) return "";
   const pct = (x) => Math.round(x * 100) + "%";
   return lista.map(a => {
-    const sube = a.extra > 0, liqEst = a.ultLiquido - a.extra;
-    const tit = sube ? `En el sueldo que cobrás en ${E.mesLargo(a.mesCobro)} te retienen unos ${money(a.extra)} más de IRPF`
-      : (a.extra < 0 ? `En ${E.mesLargo(a.mesCobro)} te retienen unos ${money(-a.extra)} menos de IRPF` : `En ${E.mesLargo(a.mesCobro)} el IRPF queda igual que siempre`);
-    const real = a.realMonto !== null ? `<div class="small" style="margin-top:6px">Ya cargaste el recibo real de ${E.mesLargo(a.mesCobro)}: líquido ${money(a.realMonto)} (el estimado era ${money(liqEst)}).</div>` : "";
+    const sube = a.extra > 0, liqEst = a.ultLiquido - a.extra, mesC = E.mesLargo(a.mesCobro), mesU = E.mesLargo(a.ultMes);
+    const tit = sube ? `En el sueldo que cobrás en ${mesC} te retienen unos ${money(a.extra)} más de IRPF`
+      : (a.extra < 0 ? `En ${mesC} te retienen unos ${money(-a.extra)} menos de IRPF` : `En ${mesC} el IRPF queda igual que siempre`);
+    const real = a.realMonto !== null ? `<div class="small" style="margin-top:6px">Ya cargaste el recibo real de ${mesC}: líquido ${money(a.realMonto)} (el estimado era ${money(liqEst)}).</div>` : "";
     const fila = (l, v, cls) => `<div class="rowbar"><span class="n">${l}</span><span class="v ${cls || ""}">${v}</span></div>`;
-    return `<div class="card" style="margin-bottom:16px;border-left:4px solid #F59E0B"><h3>🧾 Ajuste del IRPF de fin de año · ${esc(a.persona)}</h3>
-    <div style="font-size:16px;font-weight:600;margin-bottom:6px">${tit}.</div>
-    <div class="grid g3">
-      <div class="card kpi k-blue"><div class="lab">Líquido de siempre</div><div class="val">${money(a.ultLiquido)}</div><div class="foot">recibo de ${E.mesLargo(a.ultMes)}</div></div>
+    // recibo completo desde el nominal: lo de siempre vs. el mes del ajuste
+    const tr = (l, x, y, b) => `<tr${b ? ' style="font-weight:700"' : ""}><td>${l}</td><td style="text-align:right">${x}</td><td style="text-align:right">${y}</td></tr>`;
+    const tabla = a.cuadra ? `<table class="t" style="width:100%;margin-top:4px"><thead><tr><th style="text-align:left">Tu recibo</th><th style="text-align:right">De siempre</th><th style="text-align:right">${esc(E.MESES[+a.mesCobro.slice(5) - 1])} (estimado)</th></tr></thead><tbody>
+      ${tr("Nominal", money(a.ultNominal, 2), money(a.ultNominal, 2), true)}
+      ${a.lineas.filter(r => r.tipo === "aporte").map(r => tr("− " + esc(r.nombre), money(r.monto, 2), money(r.monto, 2))).join("")}
+      ${tr("− IRPF", money(a.normal), `<b style="color:#B45309">${money(a.retDic)}</b>`)}
+      ${a.lineas.filter(r => r.tipo === "otro").map(r => tr("− " + esc(r.nombre), money(r.monto, 2), money(r.monto, 2))).join("")}
+      ${tr("Líquido", money(a.ultLiquido), money(liqEst), true)}</tbody></table>
+      <div class="tiny mut">Sale de tu recibo de ${mesU}. Solo cambia el IRPF; lo demás se mantiene si el nominal de diciembre es el mismo.</div>`
+      : `<div class="grid g3">
+      <div class="card kpi k-blue"><div class="lab">Líquido de siempre</div><div class="val">${money(a.ultLiquido)}</div><div class="foot">recibo de ${mesU}</div></div>
       <div class="card kpi k-violet"><div class="lab">IRPF de ese mes</div><div class="val">${money(a.retDic)}</div><div class="foot">en vez de ${money(a.normal)}</div></div>
-      <div class="card kpi ${sube ? "k-amber" : "k-green"}"><div class="lab">Líquido estimado</div><div class="val">${money(liqEst)}</div><div class="foot">${E.mesLargo(a.mesCobro)}</div></div>
-    </div>${real}
-    <details style="margin-top:10px"><summary class="small" style="cursor:pointer;font-weight:600">¿De dónde sale?</summary>
+      <div class="card kpi ${sube ? "k-amber" : "k-green"}"><div class="lab">Líquido estimado</div><div class="val">${money(liqEst)}</div><div class="foot">${mesC}</div></div></div>`;
+    const fon = a.fonasaPct ? ` (${String(a.fonasaPct).replace(".", ",")}% en tu recibo)` : "";
+    return `<div class="card" style="margin-bottom:16px;border-left:4px solid #F59E0B"><h3>🧾 Ajuste del IRPF de fin de año · ${esc(a.persona)}</h3>
+    <div style="font-size:16px;font-weight:600;margin-bottom:8px">${tit}: el líquido baja de ${money(a.ultLiquido)} a unos ${money(liqEst)}.</div>
+    ${tabla}${real}
+    <details style="margin-top:10px"><summary class="small" style="cursor:pointer;font-weight:600">¿De dónde sale el IRPF de ${esc(E.MESES[+a.mesCobro.slice(5) - 1])}?</summary>
       <div class="small" style="margin:8px 0">Con el sueldo de diciembre, tu empleador hace el <b>ajuste anual del IRPF</b> que pide el BPS: calcula lo que te toca pagar en todo el año y te cobra lo que falta. Todo parte del <b>nominal</b> de tus recibos.</div>
       ${fila(`1. Sueldos nominales del año${a.srvNom ? " + SRV" : ""}`, money(a.rentas))}
       ${fila(`2. IRPF del año por franjas (llegás a la del ${pct(a.marginal)})`, money(a.impRentasBruto))}
@@ -1254,15 +1279,26 @@ function irpfAjusteHTML() {
       ${fila("<b>IRPF que te cobran en diciembre</b>", `<b>${money(a.retDic)}</b>`)}
       ${a.topeAplicado ? `<div class="tiny mut">La cuenta daba ${money(a.ajuste)}, pero ese mes no te pueden retener más del 20% del sueldo (${money(a.tope)}). Lo que falte lo ajusta la DGI.</div>` : ""}
       <div class="tiny mut" style="margin-top:6px">Por qué baja menos de lo que parece: el aguinaldo paga a tu franja más alta, pero una parte la fuiste pagando todo el año, porque cada mes el IRPF se calcula sobre el nominal más un 6%.</div>
-      <div class="tiny mut" style="margin-top:6px">${a.supuestos ? `Supuse que los ${a.supuestos} meses sin recibo cargado fueron como el de ${E.mesLargo(a.ultMes)} (nominal ${money(a.ultNominal)}). ` : ""}${a.notas.map(esc).join(" ")} Es una estimación; el número final lo pone el recibo.</div>
-      <div class="tiny mut" style="margin-top:4px">Fuente: BPS, comunicado 21/2026 sobre el ajuste anual del IRPF.</div>
+      <div class="tiny mut" style="margin-top:6px">${a.supuestos ? `Supuse que los ${a.supuestos} meses sin recibo cargado fueron como el de ${mesU} (nominal ${money(a.ultNominal)}). ` : ""}${a.notas.map(esc).join(" ")} Es una estimación; el número final lo pone el recibo.</div>
     </details>
-    <div class="tiny mut" style="margin-top:8px">💡 Ya está restado en la proyección de ${E.mesLargo(a.mesCobro)}. Cuando cargues ese recibo, se usa el real.</div></div>`;
+    <details style="margin-top:8px"><summary class="small" style="cursor:pointer;font-weight:600">¿Y la jubilación y FONASA?</summary>
+      <div class="small" style="margin:8px 0;line-height:1.5">
+      • <b>Aporte jubilatorio (Montepío, 15%)</b> y <b>FONASA${fon}</b> se calculan sobre el nominal de cada mes${a.gravado && Math.abs(a.gravado - a.ultNominal) > 50 ? ` (en tu recibo, sobre ${money(a.gravado)}: una parte chica del nominal no aporta)` : ""}. No tienen ajuste de fin de año: si el nominal sube, suben en el mismo mes; si no cambia, quedan igual.<br>
+      • Al aguinaldo ya le descontaron sus propios aportes en su recibo (${money(a.aportesAgu)}), así que no se vuelven a cobrar en enero.<br>
+      • <b>Devolución de FONASA:</b> si en el año aportaste más que el tope que fija el BPS, te devuelve la diferencia al año siguiente. Desde 2026 ese tope se calcula distinto y menos gente cobra devolución. No la sumo porque la calcula el BPS.<br>
+      • Los otros descuentos (préstamos, gremio) no dependen de las franjas. El préstamo en UI cambia unos pesos cada mes con el valor de la UI.</div>
+    </details>
+    <details style="margin-top:8px"><summary class="small" style="cursor:pointer;font-weight:600">Topes y franjas: dónde está tu sueldo</summary>
+      <div class="small" style="margin:8px 0">Con tu nominal de ${money(a.ultNominal)} (BPC 2026: ${money(a.bpc)}):</div>
+      ${a.umbrales.map(u => `<div class="rowbar" style="align-items:flex-start"><span class="n">${u.pasa ? "✅" : "⬜"} <b>${esc(u.que)}</b> · ${money(u.tope)}<br><span class="tiny mut">${esc(u.txt)}</span></span><span class="v">${u.pasa ? "lo pasás" : "no llegás"}</span></div>`).join("")}
+      <div class="tiny mut" style="margin-top:6px">Fuentes: BPS, comunicado 21/2026 (ajuste anual del IRPF), valores de escalas IRPF 2026 y tasas FONASA.</div>
+    </details>
+    <div class="tiny mut" style="margin-top:8px">💡 Ya está restado en la proyección de ${mesC}. Cuando cargues ese recibo, se usa el real.</div></div>`;
   }).join("");
 }
 function contextoAjusteIRPF() {
   const l = (S.R && S.R.ajustesIRPF) || []; if (!l.length) return "";
-  return "\n## Ajuste anual del IRPF (estimado por la app con el nominal de los recibos)\n" + l.map(a => `${a.persona}: en el sueldo que cobra en ${E.mesLargo(a.mesCobro)} le retienen ≈ $ ${fmt(a.retDic)} de IRPF en vez de $ ${fmt(a.normal)} (≈ $ ${fmt(a.extra)} más). Líquido estimado ≈ $ ${fmt(a.ultLiquido - a.extra)} (normal $ ${fmt(a.ultLiquido)}). Ya está restado en la proyección. ${a.supuestos ? a.supuestos + " meses sin recibo se supusieron iguales al último. " : ""}${a.notas.join(" ")}`).join("\n");
+  return "\n## Ajuste anual del IRPF (estimado por la app con el nominal de los recibos)\n" + l.map(a => `${a.persona}: en el sueldo que cobra en ${E.mesLargo(a.mesCobro)} le retienen ≈ $ ${fmt(a.retDic)} de IRPF en vez de $ ${fmt(a.normal)} (≈ $ ${fmt(a.extra)} más). Líquido estimado ≈ $ ${fmt(a.ultLiquido - a.extra)} (normal $ ${fmt(a.ultLiquido)}). Ya está restado en la proyección. Aportes jubilatorios y FONASA se calculan sobre el nominal de cada mes, sin ajuste anual: en enero quedan igual si no cambia el nominal (al aguinaldo ya se los descontaron en su recibo). ${a.supuestos ? a.supuestos + " meses sin recibo se supusieron iguales al último. " : ""}${a.notas.join(" ")}`).join("\n");
 }
 
 // ---------- INGRESOS
@@ -3861,7 +3897,7 @@ function irpfCfg() {
 function irpfCalc(nominal, o) {
   o = Object.assign({}, irpfCfg(), o || {});
   const B = IRPF_UY.bpc, N = +nominal || 0;
-  const aport = N * IRPF_UY.jubil, fon = N * (+o.fonasa || 0) / 100, frl = N * IRPF_UY.frl;
+  const aport = N * IRPF_UY.jubil, fon = N * (N > 2.5 * B ? (+o.fonasa || 0) : ((+o.fonasa || 0) >= 6.5 ? 5 : 3)) / 100, frl = N * IRPF_UY.frl; // FONASA: hasta 2,5 BPC es 3% (5% con pareja a cargo)
   const base = N > 10 * B ? N * 1.06 : N; // rentas > 10 BPC se incrementan 6%
   let bruto = 0; const det = [];
   IRPF_UY.franjas.forEach(([d, h, t]) => {
