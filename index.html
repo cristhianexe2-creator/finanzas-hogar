@@ -4661,7 +4661,7 @@ function aplicarTicket(a) {
   if (!ya && +a.total > 0) { const card = L.isCard(a.medio || ""); const cats = S.data.config.categorias || []; S.data.movimientos.unshift({ fecha: a.fecha || todayISO(), tipo: "Gasto", descripcion: a.comercio || "Compra", categoria: cats.includes(a.categoria) ? a.categoria : "Supermercado", persona: (S.user && S.user.nombre) || "Cristhian", moneda: "UYU", monto: +a.total, medio: a.medio || "Efectivo", cuotas: card ? 1 : null }); }
   const t = { fecha: a.fecha || todayISO(), comercio: a.comercio || "", categoria: a.categoria || "Supermercado", total: +a.total || 0, items, gastoYa: !!ya };
   const pa = a.puntos; if (pa && typeof pa === "object" && (pa.programa || (pa.saldo != null && pa.saldo !== "") || +pa.generados)) t.puntos = { programa: String(pa.programa || "").slice(0, 40), generados: +pa.generados || 0, saldo: pa.saldo == null || pa.saldo === "" || !isFinite(+pa.saldo) ? null : +pa.saldo, vence: /^\d{4}-\d{2}-\d{2}$/.test(pa.vence || "") ? pa.vence : "" };
-  guardarTicket(t).then(() => { try { renderSuave ? renderSuave() : render(); } catch (e) { } }).catch(e => toast("No pude guardar el detalle del ticket: " + e.message));
+  guardarTicket(t).then(() => { try { renderSuave ? renderSuave() : render(); } catch (e) { } if (typeof autoAgrupar === "function" && items.some(it => !it.base)) { S._agrupadoSesion = false; setTimeout(autoAgrupar, 500); } }).catch(e => toast("No pude guardar el detalle del ticket: " + e.message));
   return true;
 }
 // ---------- Pantalla
@@ -4897,7 +4897,7 @@ function vSurtido() {
     <div class="card kpi k-violet"><div class="lab">📅 Promedio de</div><div class="val">${D.dias} días</div><div class="foot">${D.TK.length} tickets desde ${fmtDate(D.f0)}</div></div>
     <div class="card kpi k-amber"><div class="lab">🧾 Súper con ticket</div><div class="val">${D.cobertura != null ? Math.round(D.cobertura * 100) + "%" : "—"}</div><div class="foot">${money(D.totalTk)}${D.gastSuper ? " de " + money(D.gastSuper) + " cargados en súper" : ""}</div></div></div>
   ${D.dias < 45 ? `<div class="banner" style="margin-top:12px">📅 Por ahora hay ${D.dias} días de tickets${D.TK.some(t => t.fecha.slice(5, 7) === "12") ? " y diciembre trae compras de fiestas" : ""}: el promedio se va a ir afinando con cada ticket. Lo que se compra sin sacar foto al ticket no entra en la lista.</div>` : ""}
-  ${D.sinBase ? `<div class="banner" style="margin-top:12px">🔗 Hay ${D.sinBase} productos de tickets viejos sin agrupar (por ejemplo "Coca no retornable" y "Coca pet 3 l" cuentan separado). <button class="btn sm blue" id="sAgrupar">Agrupar con la IA</button> <span class="tiny mut">usa tu clave de Gemini, una sola vez</span></div>` : ""}
+  ${S._agrupando ? `<div class="banner" style="margin-top:12px">🔗 Agrupando los productos de los tickets con la IA… En un minuto se actualiza la lista.</div>` : D.sinBase && !S.data.config.geminiKey ? `<div class="banner" style="margin-top:12px">🔗 Hay ${D.sinBase} productos sin agrupar. Para que se agrupen solos, cargá tu clave de Gemini en Configuración.</div>` : ""}
   <div class="card" style="margin-top:16px"><h3>📝 Lista del surtido del mes <span class="hint">cantidad para un mes, con lo que pagaste en promedio</span></h3>
     ${orden.map(([cat, xs]) => `<div class="tiny mut" style="margin:10px 0 2px;font-weight:600">${CATS_VIGILAR.includes(cat) ? "⚠️ " : ""}${esc(cat)}</div>` + xs.sort((a, b) => b.costo - a.costo).map(x => `<div class="rowbar" style="align-items:center">
       <span class="n">${esc(x.base)} <span class="tiny mut">${x.paqLabel}${x.cant !== x.rec ? ` · promedio ${numTxt(x.rec)}` : ""}${x.barato ? ` · ${Object.keys(x.porCom).length > 1 ? "más barato en" : "en"} ${esc(x.barato[0])} ${money(x.barato[1] * x.tamTip)}` : ""}</span></span>
@@ -4908,7 +4908,7 @@ function vSurtido() {
     ${Ls.porSuper.map(g => `<div style="border-bottom:1px solid var(--line);padding:8px 0"><div class="rowbar"><span class="n"><b>${esc(g.c)}</b> <span class="tiny mut">${g.items.length} productos</span></span><span class="v"><b>${money(g.total)}</b></span></div><div class="small">${g.items.map(x => `${esc(x.base)} ${x.peso ? numTxt(x.cant) + " " + x.med : numTxt(x.cant) + (x.paqLabel === "unid." ? "" : " × " + x.paqLabel)}${x.barato ? ` (${money(x.barato[1] * x.tamTip)}${x.peso ? " el " + (x.med === "L" ? "litro" : "kilo") : ""})` : ""}`).join(" · ")}</div></div>`).join("")}
     ${Ls.total > Ls.totalBarato + 30 ? `<div class="rowbar" style="margin-top:8px"><span class="n">Comprando cada cosa donde sale más barato</span><span class="v"><b>${money(Ls.totalBarato)}</b> <span class="pos tiny">${money(Ls.total - Ls.totalBarato)} menos por mes</span></span></div>` : ""}
     ${Ls.porSuper.some(g => g.c === "Súper sin nombre") ? `<div class="tiny mut" style="margin-top:6px">"Súper sin nombre" es un ticket que no dice el comercio: ponele el nombre en 🧾 Compras con ticket → Últimos tickets → ✏️ Comercio.</div>` : ""}
-    <div class="tiny mut" style="margin-top:6px">Si un producto quedó mal agrupado o con una cantidad rara, <a href="#" id="sReagrupar">volvé a agrupar todo con la IA</a>. Los precios son los que pagaste vos en cada lugar. Si algo lo compraste en un solo súper, no hay con qué comparar todavía.</div></div>` : ""}
+    <div class="tiny mut" style="margin-top:6px">Los productos se agrupan solos con la IA cada vez que entra un ticket. Los precios son los que pagaste vos en cada lugar. Si algo lo compraste en un solo súper, no hay con qué comparar todavía.</div></div>` : ""}
   ${Ls.otros.length ? `<details class="card" style="margin-top:16px"><summary style="cursor:pointer"><b>➕ Compraste una sola vez (${Ls.otros.length})</b> <span class="tiny mut">sumalos a la lista si los comprás todos los meses</span></summary>${Ls.otros.map(x => `<div class="rowbar"><span class="n">${esc(x.base)} <span class="tiny mut">${numTxt(x.rec)} ${x.paqLabel}</span></span><span class="v">${money(x.rec * x.precioPaq)} <button class="btn sm" data-sadd="${esc(x.key)}">Sumar</button></span></div>`).join("")}</details>` : ""}
   <div class="card" style="margin-top:16px"><h3>💡 Ideas para ahorrar ${maxIdea ? `<span class="hint">haciendo todas, hasta ${money(maxIdea)} por mes (${money(maxIdea * 12)} al año)</span>` : ""}</h3>
     ${I.map(c => `<div class="rowbar" style="align-items:center"><span class="n">${c.e} ${esc(c.txt)}</span><span class="v" style="white-space:nowrap"><span class="pos">${money(c.ahorro)}/mes</span> ${c.nueva != null ? (c.hecho ? `<span class="pill green">✔ en la lista</span>` : `<button class="btn sm" data-sapl="${esc(c.key)}" data-n="${c.nueva}">Aplicar</button>`) : ""}</span></div>`).join("") || `<div class="small mut">Aparecen cuando haya más tickets: comparan comercios, tamaños y lo que conviene recortar.</div>`}
@@ -4940,6 +4940,20 @@ async function renombrarComercioTicket(id, nombre) {
   const { id: _i, por, _ts, ...resto } = t; const data = Object.assign({}, resto, { __ticket: true, comercio: nombre });
   const r = await sb.from("movimientos").update({ data, updated_at: new Date().toISOString() }).eq("id", id); if (r.error) throw r.error;
   t.comercio = nombre;
+}
+// agrupar solo: la primera vez reagrupa todo con las reglas nuevas, después solo lo que falte
+const AGRUP_VER = 2;
+async function autoAgrupar() {
+  if (S._agrupando || S._agrupadoSesion || S.modo === "joven") return;
+  const c = S.data && S.data.config; if (!c || !c.geminiKey) return;
+  const C = cfgSurtido(), todo = (+C.agrupVer || 0) < AGRUP_VER;
+  if (!todo && !tickets().some(t => (t.items || []).some(it => !it.base))) { S._agrupadoSesion = true; return; }
+  S._agrupando = true; if (S.view === "surtido") try { renderSuave(); } catch (e) { }
+  try {
+    const n = await agruparTicketsViejos(todo);
+    C.agrupVer = AGRUP_VER; S._agrupadoSesion = true; save(n ? `Productos de ${n} tickets agrupados con la IA` : "");
+  } catch (e) { console.warn("autoAgrupar", e); }
+  S._agrupando = false; if (S.view === "surtido") try { renderSuave(); } catch (e) { }
 }
 
 // avisos en el Panel cuando una meta del súper se pasa
@@ -5906,6 +5920,7 @@ function render() {
   bindTables(main);
   if (typeof chequearAlcancia === "function") setTimeout(chequearAlcancia, 400);
   if (typeof chequearParte === "function") setTimeout(() => { try { chequearParte(); } catch (e) { } }, 900);
+  if (typeof autoAgrupar === "function" && !S._agrupadoSesion && !S._agrupando) setTimeout(() => { autoAgrupar(); }, 2500);
   main.scrollTop = sc; if (wy) window.scrollTo(0, wy);
   document.querySelectorAll("[data-bn]").forEach(b => b.onclick = () => { if (b.dataset.bn === "_menu") { document.body.classList.add("navopen"); return; } S.view = b.dataset.bn; render(); window.scrollTo(0, 0); $("#main").scrollTop = 0; });
   document.body.onclick = (e) => { if (document.body.classList.contains("navopen") && !e.target.closest(".side") && !e.target.closest(".mtop") && !e.target.closest(".bnav")) document.body.classList.remove("navopen"); };
