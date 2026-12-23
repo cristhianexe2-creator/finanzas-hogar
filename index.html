@@ -971,7 +971,7 @@ const AV_ICON = { rojo: "🔴", verde: "🟢", naranja: "⚠️", amarillo: "�
 
 // ===================== PANTALLAS =====================
 const NAV = [
-  ["panel", "📊", "Panel"], ["cargar", "➕", "Cargar"], ["gastos", "🧾", "Últimos gastos"], ["progreso", "🏆", "Mi progreso"], ["mesada", "👦", "Mesada de Mateo"], ["plata", "💰", "¿Qué hago con esta plata?"], ["super", "🧾", "Compras con ticket"], ["diario", "📆", "Plata día a día"], ["docs", "📁", "Documentos y garantías"], ["asesor", "🧭", "Asesor"], ["rescate", "🛟", "Plan rescate"], ["deudas", "🧮", "Plan de deudas"], ["cazador", "🕵️", "Cazador de cargos"], ["provisiones", "🗓️", "Gastos que se vienen"], ["viaje", "✈️", "Viaje"], ["gestiones", "📋", "Gestiones"], ["permitir", "🤔", "¿Me lo puedo permitir?"], ["beneficios", "🎁", "Beneficios y puntos"], ["tarjetas", "💳", "Tarjetas"],
+  ["panel", "📊", "Panel"], ["cargar", "➕", "Cargar"], ["gastos", "🧾", "Últimos gastos"], ["progreso", "🏆", "Mi progreso"], ["mesada", "👦", "Mesada de Mateo"], ["plata", "💰", "¿Qué hago con esta plata?"], ["super", "🧾", "Compras con ticket"], ["surtido", "🧺", "Surtido mensual"], ["diario", "📆", "Plata día a día"], ["docs", "📁", "Documentos y garantías"], ["asesor", "🧭", "Asesor"], ["rescate", "🛟", "Plan rescate"], ["deudas", "🧮", "Plan de deudas"], ["cazador", "🕵️", "Cazador de cargos"], ["provisiones", "🗓️", "Gastos que se vienen"], ["viaje", "✈️", "Viaje"], ["gestiones", "📋", "Gestiones"], ["permitir", "🤔", "¿Me lo puedo permitir?"], ["beneficios", "🎁", "Beneficios y puntos"], ["tarjetas", "💳", "Tarjetas"],
   ["calendario", "📅", "Calendario"], ["proyeccion", "📈", "Proyección"], ["informes", "📑", "Informes"], ["wrapped", "🎁", "Tu 2026"], ["fijos", "🧾", "Gastos fijos"], ["ingresos", "💵", "Ingresos"],
   ["prestamos", "🏦", "Préstamos"], ["ahorro", "🐷", "Ahorro y metas"], ["pendientes", "✅", "Pendientes"], ["config", "⚙️", "Configuración"]
 ];
@@ -4639,7 +4639,7 @@ Compras que se repiten (por mes): ${repetidos().slice(0, 12).map(x => `${x.p} �
 Subieron de precio: ${subas.map(x => `${x.p} ${money(x.pri.u)} → ${money(x.ult.u)}`).join("; ") || "—"}. Precio por comercio: ${comp.map(x => x.p + ": " + Object.entries(x.porCom).map(([c, u]) => c + " " + money(u)).join(" / ")).join("; ") || "—"}.`;
 }
 function reglasSuper() {
-  return `TICKETS CON PRODUCTOS (súper, almacén, feria, carnicería, farmacia, ferretería, kiosco, tienda, cualquier comercio): si te pasan la foto o PDF de un ticket o factura con productos (aunque sea uno solo), leé TODAS las líneas y proponé UNA sola acción {"tipo":"ticket_items","fecha":"YYYY-MM-DD","comercio":"","total":0,"medio":"Efectivo o la tarjeta/cuenta que se vea en el ticket","categoria":"categoría del gasto de la casa (Supermercado, Salud y farmacia, Hogar y ferretería, etc., de las categorías de la app)","items":[{"p":"nombre claro del producto con tamaño, ej. Coca-Cola 2,25 L","cant":1,"unit":0,"total":0,"cat":"${CATS_ITEM.join("|")}"}]}. NO propongas además un gasto aparte: la app ya lo carga sola si no estaba (y si ya estaba cargado, solo le agrega el detalle). Si tiene descuentos, poné el total con descuento en cada línea o una línea "Descuento" con total negativo. El "total" es el TOTAL A PAGAR del ticket. Después comentá en 2-3 frases lo que llame la atención comparando con "Compras del súper" (ej. muchos refrescos o golosinas, algo que subió de precio, dónde está más barato), sin retar. Si preguntan "¿estoy comprando mucha Coca/golosinas?" o "¿cuánto gasto en X por mes?", respondé con esos números (incluye "Compras que se repiten", ej. un remedio que compran todos los meses). Sobre medicamentos, hablá solo de cantidades, precios y fechas, sin opinar de salud. Si quieren ponerse un límite ("máximo 4 cocas por semana"), proponé {"tipo":"meta_super","tipoMeta":"prod|cat","clave":"coca","max":4,"unidad":"unid|$","periodo":"semana|mes"}.`;
+  return `TICKETS CON PRODUCTOS (súper, almacén, feria, carnicería, farmacia, ferretería, kiosco, tienda, cualquier comercio): si te pasan la foto o PDF de un ticket o factura con productos (aunque sea uno solo), leé TODAS las líneas y proponé UNA sola acción {"tipo":"ticket_items","fecha":"YYYY-MM-DD","comercio":"","total":0,"medio":"Efectivo o la tarjeta/cuenta que se vea en el ticket","categoria":"categoría del gasto de la casa (Supermercado, Salud y farmacia, Hogar y ferretería, etc., de las categorías de la app)","items":[{"p":"nombre claro del producto con tamaño, ej. Coca-Cola 2,25 L","base":"producto genérico, siempre igual aunque cambie marca o tamaño (ej. Coca-Cola, Yerba, Azúcar, Harina, Pan francés, Leche, Queso muzzarella); en descuentos, el producto al que se aplican o Descuento","tam":2.25,"med":"L|kg|unid (tam = tamaño de UNA unidad: líquidos en L, pesos en kg; lo pesado al corte en kg con cant = kilos y tam 1; lo que se cuenta en unid con tam = unidades del paquete, ej. x6 → 6, suelto → 1)","cant":1,"unit":0,"total":0,"cat":"${CATS_ITEM.join("|")}"}]}.${basesConocidas().length ? ` Nombres base que ya existen (usalos si es el mismo producto): ${basesConocidas().slice(0, 120).join(", ")}.` : ""} NO propongas además un gasto aparte: la app ya lo carga sola si no estaba (y si ya estaba cargado, solo le agrega el detalle). Si tiene descuentos, poné el total con descuento en cada línea o una línea "Descuento" con total negativo. El "total" es el TOTAL A PAGAR del ticket. Después comentá en 2-3 frases lo que llame la atención comparando con "Compras del súper" (ej. muchos refrescos o golosinas, algo que subió de precio, dónde está más barato), sin retar. Si preguntan "¿estoy comprando mucha Coca/golosinas?" o "¿cuánto gasto en X por mes?", respondé con esos números (incluye "Compras que se repiten", ej. un remedio que compran todos los meses). Sobre medicamentos, hablá solo de cantidades, precios y fechas, sin opinar de salud. Si quieren ponerse un límite ("máximo 4 cocas por semana"), proponé {"tipo":"meta_super","tipoMeta":"prod|cat","clave":"coca","max":4,"unidad":"unid|$","periodo":"semana|mes"}.`;
 }
 function descTicket(a) {
   if (a.tipo === "meta_super") return `🎯 Meta del súper: <b>${esc(a.clave)}</b> máximo <b>${a.unidad === "$" ? money(+a.max) : fmt(+a.max, 0) + " unid."}</b> por ${a.periodo === "mes" ? "mes" : "semana"}`;
@@ -4647,7 +4647,7 @@ function descTicket(a) {
   const its = a.items || [], suma = its.reduce((s, it) => s + (+it.total || 0), 0), ok = Math.abs(suma - (+a.total || 0)) <= Math.max(2, (+a.total || 0) * 0.01);
   const ya = buscarGastoTicket(a), vig = its.filter(it => CATS_VIGILAR.includes(it.cat));
   return `🛒 <b>${esc(a.comercio || "Ticket")}</b> · ${a.fecha ? fmtDate(a.fecha) : ""} · <b>${money(+a.total || 0)}</b> · ${its.length} productos ${ok ? `<span class="pill green">✔ la suma coincide</span>` : `<span class="pill amber">⚠ suman ${money(suma)}</span>`}
-    <div class="tiny mut">${ya ? `Ya estaba cargado (${esc(ya.desc || "")} ${money(ya.v)}): solo se agrega el detalle.` : `Se carga el gasto en ${esc(a.categoria || "Supermercado")} con ${esc(a.medio || "Efectivo")}.`}${vig.length ? ` · A vigilar: ${vig.map(it => esc(it.p) + " x" + fmt(+it.cant || 1, 0)).join(", ")}` : ""}</div>`;
+    <div class="tiny mut">${ya ? `Ya estaba cargado (${esc(ya.desc || "")} ${money(ya.v)}): solo se agrega el detalle.` : `Se carga el gasto en ${esc(a.categoria || "Supermercado")} con ${esc(a.medio || "Efectivo")}.`}${vig.length ? ` · A vigilar: ${vig.map(it => esc(it.p) + " x" + fmt(+it.cant || 1, 0)).join(", ")}` : ""}${a.puntos && (a.puntos.programa || a.puntos.saldo != null) ? ` · 🎁 ${esc(a.puntos.programa || "Puntos")}: ${+a.puntos.generados ? "+" + fmt(+a.puntos.generados) + " " : ""}${a.puntos.saldo != null && a.puntos.saldo !== "" ? "saldo " + fmt(+a.puntos.saldo) : ""}` : ""}</div>`;
 }
 function buscarGastoTicket(a) {
   const t = +a.total || 0, f = a.fecha || todayISO(), d0 = new Date(f + "T12:00").getTime();
@@ -4656,10 +4656,11 @@ function buscarGastoTicket(a) {
 function aplicarTicket(a) {
   if (a.tipo === "meta_super") { cfgSuper().push({ tipo: a.tipoMeta === "cat" ? "cat" : "prod", clave: a.clave || "", max: +a.max || 0, unidad: a.unidad === "$" ? "$" : "unid", periodo: a.periodo === "mes" ? "mes" : "semana" }); return true; }
   if (a.tipo !== "ticket_items") return undefined;
-  const items = (a.items || []).map(it => ({ p: String(it.p || "").slice(0, 80), cant: +it.cant || 1, unit: +it.unit || 0, total: +it.total || 0, cat: CATS_ITEM.includes(it.cat) ? it.cat : "Otros" }));
+  const items = (a.items || []).map(it => { const o = { p: String(it.p || "").slice(0, 80), cant: +it.cant || 1, unit: +it.unit || 0, total: +it.total || 0, cat: CATS_ITEM.includes(it.cat) ? it.cat : "Otros" }; if (it.base) { o.base = String(it.base).slice(0, 40); o.tam = +it.tam || 0; o.med = medItem(it); } return o; });
   const ya = buscarGastoTicket(a);
   if (!ya && +a.total > 0) { const card = L.isCard(a.medio || ""); const cats = S.data.config.categorias || []; S.data.movimientos.unshift({ fecha: a.fecha || todayISO(), tipo: "Gasto", descripcion: a.comercio || "Compra", categoria: cats.includes(a.categoria) ? a.categoria : "Supermercado", persona: (S.user && S.user.nombre) || "Cristhian", moneda: "UYU", monto: +a.total, medio: a.medio || "Efectivo", cuotas: card ? 1 : null }); }
   const t = { fecha: a.fecha || todayISO(), comercio: a.comercio || "", categoria: a.categoria || "Supermercado", total: +a.total || 0, items, gastoYa: !!ya };
+  const pa = a.puntos; if (pa && typeof pa === "object" && (pa.programa || (pa.saldo != null && pa.saldo !== "") || +pa.generados)) t.puntos = { programa: String(pa.programa || "").slice(0, 40), generados: +pa.generados || 0, saldo: pa.saldo == null || pa.saldo === "" || !isFinite(+pa.saldo) ? null : +pa.saldo, vence: /^\d{4}-\d{2}-\d{2}$/.test(pa.vence || "") ? pa.vence : "" };
   guardarTicket(t).then(() => { try { renderSuave ? renderSuave() : render(); } catch (e) { } }).catch(e => toast("No pude guardar el detalle del ticket: " + e.message));
   return true;
 }
@@ -4677,7 +4678,7 @@ function vSuper() {
     <div class="card kpi ${vigA > vigB && vigB ? "k-red" : "k-amber"}"><div class="lab">🍬 Refrescos, golosinas y alcohol</div><div class="val">${money(vigA)}</div><div class="foot">${a.total ? Math.round(vigA / a.total * 100) + "% de lo comprado" : "—"}${b.n ? ` · mes pasado ${money(vigB)}` : ""}</div></div>
     <div class="card kpi k-violet"><div class="lab">📈 Productos que subieron</div><div class="val">${subas.length}</div><div class="foot">desde la primera vez que los compraste</div></div>
     <div class="card kpi k-green"><div class="lab">🎯 Metas</div><div class="val">${cfgSuper().filter(mt => !avanceMeta(mt).pasado).length}/${cfgSuper().length}</div><div class="foot">cumpliéndose</div></div></div>
-  <div style="margin-top:12px"><label class="btn pri" style="cursor:pointer">📷 Escanear un ticket<input type="file" accept="image/*,application/pdf" id="supScan" style="display:none" multiple></label> <span class="tiny mut">se abre el asesor con el ticket y te propone cargarlo</span></div>
+  <div style="margin-top:12px"><label class="btn pri" style="cursor:pointer">📷 Escanear un ticket<input type="file" accept="image/*,application/pdf" id="supScan" style="display:none" multiple></label> <span class="tiny mut">se abre el asesor con el ticket y te propone cargarlo</span> <button class="btn" data-go="surtido">🧺 Surtido mensual</button></div>
   ${(() => { const R = repetidos(); return R.length ? `<div class="card" style="margin-top:16px"><h3>🔁 Compras que se repiten <span class="hint">lo que comprás todos los meses</span></h3>${R.slice(0, 15).map(x => `<div class="rowbar"><span class="n">${esc(x.p)} <span class="tiny mut">≈ ${fmt(x.cantMes, 1)} por mes${x.proxima ? " · próxima ~" + fmtDate(x.proxima) : ""}</span></span><span class="v">${money(x.porMes)}/mes</span></div>`).join("")}</div>` : ""; })()}
   <div class="grid g2" style="margin-top:16px">
     <div class="card"><h3>Por tipo de producto</h3>${cats.map(([k, v]) => `<div class="rowbar"><span class="n">${CATS_VIGILAR.includes(k) ? "⚠️ " : ""}${esc(k)}</span><span class="v">${money(v)}</span></div>${barHTML(v / maxC, CATS_VIGILAR.includes(k) ? "#F59E0B" : "#2563EB")}`).join("") || `<div class="small mut">Sin tickets este mes.</div>`}</div>
@@ -4701,11 +4702,221 @@ function bindSuper(r) {
   r.querySelectorAll("[data-tkdel]").forEach(a => a.onclick = async ev => { ev.preventDefault(); if (!confirm("¿Borrar el detalle de este ticket? (el gasto queda)")) return; try { await borrarTicket(a.dataset.tkdel); commit("Detalle borrado"); } catch (e) { toast(e.message); } });
   q("#supCopy") && (q("#supCopy").onclick = () => { const t = [...r.querySelectorAll(".supLi:checked")].map(x => "• " + x.dataset.t).join("\n"); if (!t) return toast("Marcá algo primero"); navigator.clipboard.writeText("Lista de compras\n" + t).then(() => toast("Lista copiada"), () => toast("No pude copiar")); });
 }
+// ===================== SURTIDO MENSUAL: promedio por producto, lista del mes, ahorro y puntos de comercios =====================
+const CATS_BASICOS = ["Almacén", "Lácteos y huevos", "Frutas y verduras", "Limpieza", "Higiene y cuidado personal"];
+const CATS_NO_SURTIDO = ["Medicamentos", "Ropa y calzado", "Tecnología", "Librería y útiles", "Comida preparada"];
+const medItem = it => { const m = String(it.med || "").trim().toLowerCase(); return m === "kg" ? "kg" : (m === "l" || m === "lt" || m === "litro" || m === "litros") ? "L" : "unid"; };
+function normItemMed(it) { // si es kg/L y la cantidad tiene decimales, se pesó al corte: la cantidad ya son los kilos
+  const med = medItem(it), cant = +it.cant || 1; let tam = +it.tam || 0, corte = false;
+  if (med !== "unid" && cant % 1 !== 0) { tam = 1; corte = true; }
+  if (!(tam > 0)) tam = 1;
+  if (med === "kg" && ["Frutas y verduras", "Carne, pollo y pescado", "Fiambres y quesos"].includes(it.cat)) corte = true; // se muestra en kilos
+  if (med === "unid") tam = Math.max(1, Math.round(tam));
+  return { med, tam, corte };
+}
+const cantStd = it => { const n = normItemMed(it); return (+it.cant || 1) * n.tam; };
+const numTxt = x => String(+(+x).toFixed(3)).replace(".", ",");
+const esDescuento = it => (+it.total || 0) < 0;
+function basesConocidas() { const B = {}; tickets().forEach(t => (t.items || []).forEach(it => { if (it.base && !/^descuento/i.test(it.base)) B[it.base] = (B[it.base] || 0) + 1; })); return Object.entries(B).sort((a, b) => b[1] - a[1]).map(x => x[0]); }
+function cfgSurtido() { const c = S.data.config; c.surtido = c.surtido || {}; c.surtido.cant = c.surtido.cant || {}; c.surtido.extra = c.surtido.extra || []; c.surtido.quitar = c.surtido.quitar || []; c.puntosCom = c.puntosCom || {}; return c.surtido; }
+function surtidoDatos() {
+  const hoy = todayISO(), desde = fechaLocal(new Date(Date.now() - 90 * 864e5));
+  const TK = tickets().filter(t => t.fecha && t.fecha >= desde && t.fecha <= hoy && (!t.categoria || t.categoria === "Supermercado"));
+  if (!TK.length) return null;
+  const f0 = TK.reduce((a, t) => t.fecha < a ? t.fecha : a, hoy);
+  const dias = Math.max(1, Math.round((new Date(hoy + "T12:00") - new Date(f0 + "T12:00")) / 864e5) + 1);
+  const k = 30 / Math.max(dias, 14);
+  const P = {}, descBase = {}; let descSueltos = 0, totalTk = 0, sinBase = 0;
+  TK.forEach(t => {
+    totalTk += +t.total || 0;
+    (t.items || []).forEach(it => {
+      if (CATS_NO_SURTIDO.includes(it.cat)) return;
+      const v = +it.total || 0;
+      if (!it.base) sinBase++;
+      if (v < 0) { if (it.base && !/^descuento/i.test(it.base)) { const b = normProd(it.base); descBase[b] = (descBase[b] || 0) + v; } else descSueltos += v; return; }
+      const n = normItemMed(it), baseN = normProd(it.base || it.p); if (!baseN) return;
+      const key = baseN + "|" + n.med;
+      const x = P[key] = P[key] || { key, baseN, base: it.base || it.p, cat: it.cat, med: n.med, qty: 0, total: 0, bruto: 0, tks: {}, tams: {}, precios: [], corte: false };
+      const q = (+it.cant || 1) * n.tam;
+      x.qty += q; x.total += v; x.bruto += v; x.tks[t.id || (t.fecha + t.comercio)] = 1;
+      x.tams[n.tam] = (x.tams[n.tam] || 0) + 1; if (n.corte) x.corte = true;
+      if (q > 0 && v > 0) x.precios.push({ fecha: t.fecha, comercio: t.comercio || "?", u: v / q, tam: n.tam });
+    });
+  });
+  Object.entries(descBase).forEach(([b, v]) => { const cand = Object.values(P).filter(x => x.baseN === b).sort((p, q) => q.total - p.total)[0]; if (cand) cand.total += v; else descSueltos += v; });
+  const items = Object.values(P).map(x => {
+    const tamTip = x.corte ? 1 : +(Object.entries(x.tams).sort((a, b) => b[1] - a[1] || b[0] - a[0])[0] || [1])[0] || 1;
+    const qtyMes = x.qty * k, paqMes = qtyMes / tamTip, gastoMes = Math.max(0, x.total) * k;
+    const uProm = x.qty ? Math.max(0, x.total) / x.qty : 0, uBruto = x.qty ? x.bruto / x.qty : 0;
+    const porCom = {}; x.precios.forEach(p => { porCom[p.comercio] = Math.min(porCom[p.comercio] ?? Infinity, p.u); });
+    const porTam = {}; x.precios.forEach(p => { porTam[p.tam] = Math.min(porTam[p.tam] ?? Infinity, p.u); });
+    const barato = Object.entries(porCom).sort((a, b) => a[1] - b[1])[0] || null;
+    const paqLabel = x.med === "unid" ? (tamTip > 1 ? "paquete x" + tamTip : "unid.") : tamTip === 1 ? x.med : numTxt(tamTip) + " " + x.med;
+    const peso = x.med !== "unid" && tamTip === 1;
+    return Object.assign(x, { n: Object.keys(x.tks).length, tamTip, qtyMes, paqMes, gastoMes, uProm, uBruto, porCom, porTam, barato, paqLabel, peso, precioPaq: uProm * tamTip });
+  }).sort((a, b) => b.gastoMes - a.gastoMes);
+  const gastSuper = (S.data.movimientos || []).filter(m => m.tipo === "Gasto" && m.categoria === "Supermercado" && (m.moneda || "UYU") === "UYU" && m.fecha >= f0 && m.fecha <= hoy).reduce((s, m) => s + (+m.monto || 0), 0);
+  const descMes = descSueltos * k;
+  return { TK, dias, k, f0, items, descMes, superMes: gastSuper * 30 / Math.max(dias, 14), totalMes: items.reduce((s, x) => s + x.gastoMes, 0) + descMes, totalTk, gastSuper, cobertura: gastSuper ? Math.min(1, totalTk / gastSuper) : null, sinBase };
+}
+function recSurtido(x) { return x.peso ? Math.max(0.5, Math.round(x.paqMes * 2) / 2) : Math.max(1, Math.round(x.paqMes)); }
+function listaSurtido(D) {
+  const C = cfgSurtido();
+  const fila = x => { const rec = recSurtido(x), cant = C.cant[x.key] != null ? +C.cant[x.key] : rec; return Object.assign({}, x, { rec, cant, costo: cant * x.precioPaq, paso: x.peso ? 0.5 : 1 }); };
+  const enLista = D.items.filter(x => (x.n >= 2 || C.extra.includes(x.key) || (D.dias < 60 && CATS_BASICOS.includes(x.cat))) && !C.quitar.includes(x.key)).map(fila);
+  const otros = D.items.filter(x => !enLista.some(y => y.key === x.key)).map(fila);
+  const total = enLista.reduce((s, x) => s + x.costo, 0), totalRec = enLista.reduce((s, x) => s + x.rec * x.precioPaq, 0);
+  return { enLista, otros, total, totalRec, ahorro: Math.max(0, totalRec - total) };
+}
+function ideasAhorro(D, Ls) {
+  const C = cfgSurtido(), out = [];
+  Ls.enLista.forEach(x => {
+    const cands = [];
+    if (CATS_VIGILAR.includes(x.cat) && x.cant >= x.paso && x.precioPaq > 0) {
+      const nueva = +(x.cant - x.paso).toFixed(1);
+      cands.push({ key: x.key, e: "🥤", txt: `${x.peso ? "Comprar medio " + (x.med === "L" ? "litro" : "kilo") + " menos de " + x.base : "Comprar una menos de " + x.base + (x.paqLabel !== "unid." ? " (" + x.paqLabel + ")" : "")} por mes: de ${numTxt(x.cant)} a ${numTxt(nueva)}`, ahorro: x.paso * x.precioPaq, nueva, hecho: C.cant[x.key] != null && +C.cant[x.key] <= nueva });
+    }
+    const mismo = {}; x.precios.filter(p => p.tam === x.tamTip).forEach(p => { mismo[p.comercio] = Math.min(mismo[p.comercio] ?? Infinity, p.u); });
+    const coms = Object.entries(mismo).sort((a, b) => a[1] - b[1]);
+    if (coms.length > 1 && coms[coms.length - 1][1] < coms[0][1] * 1.8 && x.uBruto > coms[0][1] * 1.05) cands.push({ key: x.key, e: "🏷️", txt: `Comprar ${x.base} en ${coms[0][0]}: ${money(coms[0][1] * x.tamTip)} ${x.paqLabel === "unid." ? "cada unidad" : "por " + x.paqLabel}, contra ${coms.slice(1).map(([c, u]) => `${c} ${money(u * x.tamTip)}`).join(", ")}`, ahorro: (x.uBruto - coms[0][1]) * x.qtyMes });
+    const tams = Object.entries(x.porTam).sort((a, b) => a[1] - b[1]);
+    if (x.med !== "unid" && !x.corte && tams.length > 1 && tams[tams.length - 1][1] < tams[0][1] * 1.8 && x.uBruto > tams[0][1] * 1.08) cands.push({ key: x.key, e: "📦", txt: `Conviene ${x.base} de ${numTxt(tams[0][0])} ${x.med}: sale ${money(tams[0][1])} el ${x.med === "L" ? "litro" : "kilo"}, y la de ${tams.slice(1).map(([t, u]) => `${numTxt(t)} ${x.med} ${money(u)}`).join(", ")}`, ahorro: (x.uBruto - tams[0][1]) * x.qtyMes });
+    const prec = cands.filter(c => c.e !== "🥤").sort((a, b) => b.ahorro - a.ahorro)[0];
+    cands.filter(c => c.e === "🥤").forEach(c => out.push(c)); if (prec) out.push(prec);
+  });
+  return out.filter(c => c.ahorro >= 30).sort((a, b) => b.ahorro - a.ahorro).slice(0, 10);
+}
+// ---------- puntos de comercios (datos públicos revisados en diciembre de 2026)
+const PROG_COM = [
+  { id: "plus", re: /plus|ta-?ta|tata|multiahorro|\bbas\b/i, n: "Plus (Ta-Ta, Multiahorro Hogar, BAS)", min: 51, txt: "Suma 1 punto cada $ 100. Se cambian por productos en el local desde 51 puntos, mostrando la cédula (solo el titular). El saldo y el vencimiento se ven en la app Comunidad Plus." },
+  { id: "mas", re: /hiperm[aá]s|^\s*(programa\s+)?m[aá]s\b|disco|devoto|g[eé]ant|fresh market/i, n: "Más (Disco, Devoto, Géant, Fresh Market)", txt: "Suma 2 puntos cada $ 420. Se cambian por regalos del catálogo de Grupo Disco." },
+  { id: "farma", re: /farmacard|farmashop|farm ?points?/i, n: "Farmacard (Farmashop)", valor: 1, txt: "Cada punto vale $ 1 para pagar en Farmashop." },
+  { id: "ti", re: /tienda inglesa/i, n: "Tienda Inglesa", valor: 1, min: 150, txt: "Suma 15 puntos cada $ 900. Cada punto vale $ 1 y se usan desde 150 puntos." }
+];
+function progDe(nombre, comercio) { const s = (nombre || "") + " " + (comercio || ""); return PROG_COM.find(p => p.re.test(nombre || "")) || PROG_COM.find(p => p.re.test(s)) || null; }
+function puntosComercio(Ls) {
+  const G = {}, m = todayKey();
+  tickets().slice().sort((a, b) => (a.fecha || "").localeCompare(b.fecha || "")).forEach(t => {
+    const p = t.puntos; if (!p || (!p.programa && p.saldo == null && !p.generados)) return;
+    const pr = progDe(p.programa, t.comercio), nom = pr ? pr.n : (p.programa || t.comercio || "Puntos");
+    const g = G[nom] = G[nom] || { nom, pr, saldo: null, fecha: null, genMes: 0, vence: "", comercio: t.comercio };
+    if (p.saldo != null && p.saldo !== "" && isFinite(+p.saldo)) { g.saldo = +p.saldo; g.fecha = t.fecha; g.origen = "ticket"; }
+    if ((t.fecha || "").slice(0, 7) === m) g.genMes += +p.generados || 0;
+    if (p.vence) g.vence = p.vence;
+  });
+  Object.entries(cfgSurtido() && S.data.config.puntosCom).forEach(([nom, v]) => {
+    const g = G[nom] = G[nom] || { nom, pr: PROG_COM.find(p => p.n === nom) || progDe(nom), saldo: null, fecha: null, genMes: 0, vence: "" };
+    if (!g.fecha || (v.fecha || "") >= g.fecha) { g.saldo = +v.saldo || 0; g.fecha = v.fecha || todayISO(); g.origen = "a mano"; }
+  });
+  return Object.values(G).map(g => Object.assign(g, { consejo: consejoPuntos(g, Ls) }));
+}
+function consejoPuntos(g, Ls) {
+  const pr = g.pr, s = g.saldo;
+  if (s == null) return "Todavía no sé el saldo. Si el ticket no lo trae, anotalo a mano.";
+  if (pr && pr.min && s < pr.min) return `Te faltan ${fmt(pr.min - s)} puntos para poder usarlos.`;
+  if (pr && pr.id === "plus") {
+    const cosas = (Ls ? Ls.enLista : []).filter(x => x.barato && /ta-?ta|multiahorro/i.test(x.barato[0]) && !CATS_VIGILAR.includes(x.cat)).slice(0, 3).map(x => x.base);
+    return `Te sugiero usarlos en cosas del surtido${cosas.length ? ", como " + cosas.join(", ") : ""}, en vez de premios: es plata que no sale del bolsillo este mes.`;
+  }
+  if (pr && pr.valor) return `Equivalen a unos ${money(s * pr.valor)}: usalos para pagar parte de tu próxima compra ahí.`;
+  if (pr && pr.id === "mas") return "Mirá el catálogo vigente y elegí algo que igual ibas a comprar.";
+  return "Revisá en el ticket o en la app del comercio en qué se cambian.";
+}
+// ---------- agrupar productos de tickets viejos (una vez, con Gemini)
+async function agruparTicketsViejos() {
+  const TK = tickets().filter(t => (t.items || []).some(it => !it.base));
+  if (!TK.length) { toast("Ya están todos agrupados"); return 0; }
+  const nombres = [...new Set(TK.flatMap(t => t.items.filter(it => !it.base).map(it => it.p)))];
+  const sys = `Agrupás productos de tickets de supermercados de Uruguay para calcular cuánto consume una familia por mes. Te paso una lista JSON de nombres tal como quedaron en los tickets. Devolvé SOLO un objeto JSON con cada nombre EXACTO como clave y {"base":"","tam":0,"med":"unid|kg|L"}.
+- base: el producto genérico, siempre igual para lo mismo aunque cambie la marca o el tamaño, en español, en singular y con mayúscula inicial. Ej.: "Coca-Cola" (todas las Coca), "Yerba", "Azúcar", "Harina", "Pan francés", "Leche", "Queso muzzarella", "Jamón cocido", "Papas congeladas", "Galletitas dulces", "Cerveza", "Hamburguesas", "Carbón".
+- Descuentos y promos: base = el producto al que se aplican si se nota (ej. "Promo 2x $299 Coca-Cola" → "Coca-Cola"); si no, "Descuento".
+- tam y med: tamaño de UNA unidad que se compra. Líquidos en L (Coca 2,25 L → 2.25 L; 500 ml → 0.5 L), pesos en kg (yerba 1 kg → 1 kg; 125 gr → 0.125 kg; "(0.21 kg)" → 0.21 kg). Carnes, fiambres y quesos al corte, frutas y verduras sueltas: kg con tam 1. Lo que se cuenta: "unid" con tam = cuántas unidades trae el paquete (alfajores x6 → 6, hamburguesas x2 → 2, pan x8 → 8; suelto o si no se sabe → 1).
+${basesConocidas().length ? "Si corresponde, usá estos nombres base que ya existen: " + basesConocidas().slice(0, 150).join(", ") + "." : ""}`;
+  const map = {};
+  for (let i = 0; i < nombres.length; i += 70) {
+    const txt = await geminiAsk([{ role: "user", parts: [{ text: JSON.stringify(nombres.slice(i, i + 70)) }] }], sys, { json: true, temp: 0.1 });
+    const a = txt.indexOf("{"), b = txt.lastIndexOf("}"); if (a < 0 || b < a) throw new Error("La IA no devolvió la lista");
+    Object.assign(map, JSON.parse(txt.slice(a, b + 1)));
+  }
+  let n = 0;
+  for (const t of TK) {
+    const items = t.items.map(it => { if (it.base) return it; const m = map[it.p]; if (!m || !m.base) return it; return Object.assign({}, it, { base: String(m.base).slice(0, 40), tam: +m.tam || 0, med: medItem(m) }); });
+    const loc = (S.data.ticketsLocal || []).find(x => x.id === t.id);
+    if (loc) { loc.items = items; n++; continue; }
+    if (typeof sb !== "undefined" && sb) {
+      const { id, por, _ts, ...resto } = t; const data = Object.assign({}, resto, { __ticket: true, items });
+      const r = await sb.from("movimientos").update({ data, updated_at: new Date().toISOString() }).eq("id", id); if (r.error) throw r.error;
+      const enMem = (S.tickets || []).find(x => x.id === id); if (enMem) enMem.items = items; n++;
+    }
+  }
+  return n;
+}
+// ---------- texto para el asesor
+function surtidoTexto() {
+  const D = surtidoDatos(); if (!D) return "";
+  const Ls = listaSurtido(D), I = ideasAhorro(D, Ls), P = puntosComercio(Ls), pres = +S.data.config.presComida || 0;
+  return `\n## Surtido mensual (calculado por la app con ${D.dias} días de tickets del súper${D.cobertura != null ? `, que cubren el ${Math.round(D.cobertura * 100)}% de lo gastado en súper` : ""}; usá estos números)
+Lista del mes: ${Ls.enLista.map(x => `${x.base} ${numTxt(x.cant)} ${x.paqLabel} (${money(x.costo)})`).join("; ") || "—"}. Total estimado de la lista ${money(Ls.total)} por mes. Súper por mes, con todo lo cargado: ${money(D.superMes)}${pres ? `; meta del súper ${money(pres)}` : ""}.
+Compraron una sola vez: ${Ls.otros.slice(0, 15).map(x => x.base).join(", ") || "—"}.
+Ideas de ahorro: ${I.map(c => `${c.txt} → ${money(c.ahorro)}/mes`).join("; ") || "—"}.
+Puntos de comercios: ${P.map(g => `${g.nom}: ${g.saldo == null ? "saldo desconocido" : fmt(g.saldo) + " puntos"} (${g.consejo})`).join("; ") || "ninguno anotado"}.`;
+}
+function reglasSurtido() {
+  return `SURTIDO MENSUAL: si preguntan qué comprar en el mes, cuánto gastan por mes de un producto o cómo ahorrar en el súper, usá "Surtido mensual" (cantidades por mes y lista ya calculadas) y mandalos a la pantalla 🧺 Surtido mensual. Si el ticket muestra puntos de un programa del comercio (Plus de Ta-Ta, Más de Disco/Géant, Farmacard, Tienda Inglesa u otro), agregá en ticket_items "puntos":{"programa":"","generados":0,"saldo":0,"vence":"YYYY-MM-DD o vacío"} con lo que diga el ticket (saldo null si no lo dice); si no muestra puntos, no lo pongas. Para usar puntos, sugerí cambiarlos por cosas del surtido antes que premios, y que confirmen catálogo y vencimiento en la app del comercio: no inventes valores de canje.`;
+}
+// ---------- pantalla
+function vSurtido() {
+  const D = surtidoDatos(), pres = +S.data.config.presComida || 0, tope = +S.data.config.topeComida || 0;
+  const head = header("🧺 Surtido mensual", "Lo que compran en un mes normal, sacado de los tickets del súper con detalle: la lista del mes con cantidades, dónde recortar y en qué usar los puntos.", false);
+  if (!D) return head + `<div class="card"><h3>Todavía no hay tickets del súper con detalle</h3><div class="small mut">Pasale al asesor la foto de cada ticket del súper (en 🧾 Compras con ticket o con 📎) y acá se arma solo el surtido del mes.</div><button class="btn blue" data-go="super" style="margin-top:10px">🧾 Ir a Compras con ticket</button></div>`;
+  const Ls = listaSurtido(D), I = ideasAhorro(D, Ls), P = puntosComercio(Ls);
+  const maxIdea = I.reduce((s, c) => s + (c.hecho ? 0 : c.ahorro), 0);
+  const porCat = {}; Ls.enLista.forEach(x => (porCat[x.cat] = porCat[x.cat] || []).push(x));
+  const orden = Object.entries(porCat).sort((a, b) => b[1].reduce((s, x) => s + x.costo, 0) - a[1].reduce((s, x) => s + x.costo, 0));
+  const dif = pres ? D.superMes - pres : 0;
+  return head + `
+  <div class="grid g4">
+    <div class="card kpi k-blue"><div class="lab">🧺 Lista del surtido</div><div class="val">${money(Ls.total)}</div><div class="foot">${Ls.enLista.length} productos de todos los meses${Ls.ahorro ? ` · ya recortaste ${money(Ls.ahorro)}` : ""}</div></div>
+    <div class="card kpi ${pres && dif > 0 ? "k-red" : "k-green"}"><div class="lab">🛒 Súper por mes</div><div class="val">${money(D.superMes)}</div><div class="foot">${!pres ? "poné tu meta en Configuración" : dif > 0 ? `meta ${money(pres)}: ${money(dif)} arriba` : `meta ${money(pres)}: vas bien`}${tope ? ` · tope ${money(tope)}` : ""}</div></div>
+    <div class="card kpi k-violet"><div class="lab">📅 Promedio de</div><div class="val">${D.dias} días</div><div class="foot">${D.TK.length} tickets desde ${fmtDate(D.f0)}</div></div>
+    <div class="card kpi k-amber"><div class="lab">🧾 Súper con ticket</div><div class="val">${D.cobertura != null ? Math.round(D.cobertura * 100) + "%" : "—"}</div><div class="foot">${money(D.totalTk)}${D.gastSuper ? " de " + money(D.gastSuper) + " cargados en súper" : ""}</div></div></div>
+  ${D.dias < 45 ? `<div class="banner" style="margin-top:12px">📅 Por ahora hay ${D.dias} días de tickets${D.TK.some(t => t.fecha.slice(5, 7) === "12") ? " y diciembre trae compras de fiestas" : ""}: el promedio se va a ir afinando con cada ticket. Lo que se compra sin sacar foto al ticket no entra en la lista.</div>` : ""}
+  ${D.sinBase ? `<div class="banner" style="margin-top:12px">🔗 Hay ${D.sinBase} productos de tickets viejos sin agrupar (por ejemplo "Coca no retornable" y "Coca pet 3 l" cuentan separado). <button class="btn sm blue" id="sAgrupar">Agrupar con la IA</button> <span class="tiny mut">usa tu clave de Gemini, una sola vez</span></div>` : ""}
+  <div class="card" style="margin-top:16px"><h3>📝 Lista del surtido del mes <span class="hint">cantidad para un mes, con lo que pagaste en promedio</span></h3>
+    ${orden.map(([cat, xs]) => `<div class="tiny mut" style="margin:10px 0 2px;font-weight:600">${CATS_VIGILAR.includes(cat) ? "⚠️ " : ""}${esc(cat)}</div>` + xs.sort((a, b) => b.costo - a.costo).map(x => `<div class="rowbar" style="align-items:center">
+      <span class="n">${esc(x.base)} <span class="tiny mut">${x.paqLabel}${x.cant !== x.rec ? ` · promedio ${numTxt(x.rec)}` : ""}${x.barato && Object.keys(x.porCom).length > 1 ? ` · más barato en ${esc(x.barato[0])}` : ""}</span></span>
+      <span class="v" style="display:flex;gap:6px;align-items:center;white-space:nowrap"><button class="btn sm" data-scant="${esc(x.key)}" data-d="-${x.paso}">−</button><b style="min-width:30px;text-align:center">${numTxt(x.cant)}</b><button class="btn sm" data-scant="${esc(x.key)}" data-d="${x.paso}">+</button><span style="min-width:72px;text-align:right">${money(x.costo)}</span><a href="#" data-squit="${esc(x.key)}" title="Sacar de la lista" style="text-decoration:none">✕</a></span></div>`).join("")).join("") || `<div class="small mut">Todavía no hay productos que se repitan. Abajo podés sumar los que compraste una vez.</div>`}
+    <div class="rowbar" style="margin-top:10px;border-top:1px solid var(--line);padding-top:8px"><span class="n"><b>Total estimado del surtido</b></span><span class="v"><b>${money(Ls.total)}</b></span></div>
+    <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm blue" id="sWa">📲 Mandar por WhatsApp</button><button class="btn sm" id="sCopy">📋 Copiar</button><button class="btn sm" id="sReset">↺ Volver al promedio</button></div></div>
+  ${Ls.otros.length ? `<details class="card" style="margin-top:16px"><summary style="cursor:pointer"><b>➕ Compraste una sola vez (${Ls.otros.length})</b> <span class="tiny mut">sumalos a la lista si los comprás todos los meses</span></summary>${Ls.otros.map(x => `<div class="rowbar"><span class="n">${esc(x.base)} <span class="tiny mut">${numTxt(x.rec)} ${x.paqLabel}</span></span><span class="v">${money(x.rec * x.precioPaq)} <button class="btn sm" data-sadd="${esc(x.key)}">Sumar</button></span></div>`).join("")}</details>` : ""}
+  <div class="card" style="margin-top:16px"><h3>💡 Ideas para ahorrar ${maxIdea ? `<span class="hint">haciendo todas, hasta ${money(maxIdea)} por mes (${money(maxIdea * 12)} al año)</span>` : ""}</h3>
+    ${I.map(c => `<div class="rowbar" style="align-items:center"><span class="n">${c.e} ${esc(c.txt)}</span><span class="v" style="white-space:nowrap"><span class="pos">${money(c.ahorro)}/mes</span> ${c.nueva != null ? (c.hecho ? `<span class="pill green">✔ en la lista</span>` : `<button class="btn sm" data-sapl="${esc(c.key)}" data-n="${c.nueva}">Aplicar</button>`) : ""}</span></div>`).join("") || `<div class="small mut">Aparecen cuando haya más tickets: comparan comercios, tamaños y lo que conviene recortar.</div>`}
+    ${Ls.ahorro ? `<div class="small" style="margin-top:8px">Con los cambios que hiciste en la lista, el surtido baja <b class="pos">${money(Ls.ahorro)}</b> por mes (${money(Ls.ahorro * 12)} al año).</div>` : ""}</div>
+  <div class="card" style="margin-top:16px"><h3>🎁 Puntos de comercios <span class="hint">se leen del ticket cuando dice cuántos tenés</span></h3>
+    ${P.map(g => `<div style="border-bottom:1px solid var(--line);padding:8px 0"><div class="rowbar"><span class="n"><b>${esc(g.nom)}</b> ${g.genMes ? `<span class="tiny mut">+${fmt(g.genMes)} este mes</span>` : ""}</span><span class="v">${g.saldo == null ? "—" : fmt(g.saldo) + " puntos"} <span class="tiny mut">${g.fecha ? fmtDate(g.fecha) : ""}${g.vence ? " · vencen " + fmtDate(g.vence) : ""}</span></span></div><div class="small">${esc(g.consejo)}</div>${g.pr ? `<div class="tiny mut">${esc(g.pr.txt)}</div>` : ""}</div>`).join("") || `<div class="small mut">Todavía ningún ticket trajo puntos. Si el ticket dice "puntos generados" o "saldo", el asesor los guarda solo; si no, anotalos a mano.</div>`}
+    <div style="margin-top:10px"><button class="btn sm" id="pcAnotar">✏️ Anotar saldo a mano</button></div>
+    <div class="tiny mut" style="margin-top:8px">Condiciones de los programas tomadas de fuentes públicas en diciembre de 2026. Pueden cambiar: confirmá el catálogo y el vencimiento en la app de cada comercio.</div></div>`;
+}
+function bindSurtido(r) {
+  const q = s => r.querySelector(s), C = () => cfgSurtido();
+  const lista = () => { const D = surtidoDatos(); return D ? listaSurtido(D) : null; };
+  r.querySelectorAll("[data-scant]").forEach(b => b.onclick = () => { const L = lista(); if (!L) return; const x = L.enLista.find(y => y.key === b.dataset.scant); if (!x) return; const v = Math.max(0, +(x.cant + +b.dataset.d).toFixed(1)); if (v === x.rec) delete C().cant[x.key]; else C().cant[x.key] = v; commit(); });
+  r.querySelectorAll("[data-squit]").forEach(a => a.onclick = ev => { ev.preventDefault(); const k = a.dataset.squit; C().quitar.push(k); C().extra = C().extra.filter(x => x !== k); delete C().cant[k]; commit("Sacado de la lista"); });
+  r.querySelectorAll("[data-sadd]").forEach(b => b.onclick = () => { const k = b.dataset.sadd; C().extra.push(k); C().quitar = C().quitar.filter(x => x !== k); commit("Sumado a la lista"); });
+  r.querySelectorAll("[data-sapl]").forEach(b => b.onclick = () => { C().cant[b.dataset.sapl] = +b.dataset.n; commit("Cambio aplicado en la lista"); });
+  const texto = () => { const L = lista(); if (!L || !L.enLista.length) return ""; return "🧺 Surtido del mes\n" + L.enLista.map(x => `• ${numTxt(x.cant)} ${x.med === "unid" ? "" : x.peso ? x.med + " de " : "× " + x.paqLabel + " "}${x.base}`.replace(/\s+/g, " ")).join("\n") + `\nTotal estimado: ${money(L.total)}`; };
+  q("#sCopy") && (q("#sCopy").onclick = () => { const t = texto(); if (!t) return toast("La lista está vacía"); navigator.clipboard.writeText(t).then(() => toast("Lista copiada"), () => toast("No pude copiar")); });
+  q("#sWa") && (q("#sWa").onclick = () => { const t = texto(); if (!t) return toast("La lista está vacía"); window.open("https://wa.me/?text=" + encodeURIComponent(t), "_blank"); });
+  q("#sReset") && (q("#sReset").onclick = () => { if (!confirm("¿Volver todas las cantidades al promedio?")) return; C().cant = {}; commit("Lista en el promedio"); });
+  q("#sAgrupar") && (q("#sAgrupar").onclick = async () => { const b = q("#sAgrupar"); b.disabled = true; b.textContent = "Agrupando…"; try { const n = await agruparTicketsViejos(); commit(n ? `Listo: ${n} tickets agrupados` : "Nada para agrupar"); } catch (e) { b.disabled = false; b.textContent = "Agrupar con la IA"; toast("No pude agrupar: " + e.message); } });
+  q("#pcAnotar") && (q("#pcAnotar").onclick = () => { C(); modal("Anotar saldo de puntos", [["programa", "Programa", "sel", PROG_COM.map(p => p.n).concat(["Otro"])], ["otro", "Si es otro, ¿cuál?", "text"], ["saldo", "Puntos que tenés hoy", "num"], ["fecha", "Fecha", "date"]], { programa: PROG_COM[0].n, fecha: todayISO() }, v => { const nom = v.programa === "Otro" ? (v.otro || "").trim() : v.programa; if (!nom || v.saldo == null) return toast("Faltan el programa o los puntos"); S.data.config.puntosCom[nom] = { saldo: +v.saldo, fecha: v.fecha || todayISO() }; commit("Saldo anotado"); }); });
+}
+
 // avisos en el Panel cuando una meta del súper se pasa
 function avisosSuper() { return cfgSuper().map(mt => ({ mt, x: avanceMeta(mt) })).filter(o => o.x.pasado).map(o => ({ tipo: "naranja", txt: `🛒 Te pasaste de tu meta: ${o.mt.clave} (${o.mt.unidad === "$" ? money(o.x.v) : fmt(o.x.v, 0)} de ${o.mt.unidad === "$" ? money(o.mt.max) : fmt(o.mt.max, 0)}) esta ${o.mt.periodo === "mes" ? "mes" : "semana"}.` })); }
 // hooks para el asesor
-function contexto13() { try { return superTexto(); } catch (e) { return ""; } }
-function reglas13() { return reglasPlata() + "\n" + reglasSuper(); }
+function contexto13() { let t = ""; try { t = superTexto(); } catch (e) { } try { t += surtidoTexto(); } catch (e) { } return t; }
+function reglas13() { return reglasPlata() + "\n" + reglasSuper() + "\n" + reglasSurtido(); }
 function desc13(a) { return descTicket(a); }
 function aplicar13(a) { return aplicarTicket(a); }
 
@@ -5622,7 +5833,7 @@ function contextoJoven() {
 
 // ===================== ARRANQUE Y NAVEGACIÓN =====================
 const VIEWS = {
-  panel: [() => { tickProgreso(); let h = vPanel(); const j = h.indexOf('<div id="pushNudge">'); if (j > 0) h = h.slice(0, j) + avisosAsesorHTML() + consejosPagoHTML() + revisionMesHTML() + hoyGastarHTML() + (typeof planCierreHTML === "function" ? planCierreHTML() : "") + h.slice(j); const i = h.indexOf('<div class="grid g21"'); S._logroNuevo = null; return i > 0 ? h.slice(0, i) + ultimosPanelHTML() + h.slice(i) : h + ultimosPanelHTML(); }, (r) => { bindExtra(r); bindRevision(r); bindAsesor2(r); bindMetas(r); bindRitmo(r); bindAlcanciaPanel(r); if (typeof bindHoyLista === "function") bindHoyLista(r); }], gastos: [vGastos, bindGastos], cargar: [vCargar, (r) => { bindCargar(r); bindCostumbres(r); }], asesor: [() => vAsesor() + saludHTML() + suscripcionesHTML() + interesesHTML(), (r) => { bindAsesor(r); bindSuscripciones(r); }], rescate: [() => vRescate() + `<div class="card" style="margin-top:16px"><h3>🧮 ¿Y las deudas?</h3><div class="small">Qué pagar primero, cuándo quedan libres y si conviene un préstamo para ordenar todo: <a href="#" data-go="deudas"><b>Plan de deudas →</b></a></div></div>`, bindRescate], deudas: [vDeudas, bindDeudas], calendario: [() => vCalendario() + debitosHTML(), bindCalendario], wrapped: [vWrapped, bindWrapped], tarjetas: [() => vTarjetas() + (typeof parcialHTML === "function" ? parcialHTML() : ""), (r) => { bindTarjetas(r); typeof bindParcial === "function" && bindParcial(r); }], provisiones: [vProvisiones, bindProvisiones], viaje: [vViaje, bindViaje], gestiones: [vGestiones, bindGestiones], progreso: [vProgreso, bindProgreso], mesada: [() => vMesada() + (typeof jovenParentHTML === "function" ? jovenParentHTML() : ""), (r) => { bindMesada(r); if (typeof bindJovenParent === "function") bindJovenParent(r); }], plata: [vPlata, bindPlata], super: [vSuper, bindSuper], diario: [vDiario, bindDiario], docs: [vDocs, bindDocs], proyeccion: [vProyeccion],
+  panel: [() => { tickProgreso(); let h = vPanel(); const j = h.indexOf('<div id="pushNudge">'); if (j > 0) h = h.slice(0, j) + avisosAsesorHTML() + consejosPagoHTML() + revisionMesHTML() + hoyGastarHTML() + (typeof planCierreHTML === "function" ? planCierreHTML() : "") + h.slice(j); const i = h.indexOf('<div class="grid g21"'); S._logroNuevo = null; return i > 0 ? h.slice(0, i) + ultimosPanelHTML() + h.slice(i) : h + ultimosPanelHTML(); }, (r) => { bindExtra(r); bindRevision(r); bindAsesor2(r); bindMetas(r); bindRitmo(r); bindAlcanciaPanel(r); if (typeof bindHoyLista === "function") bindHoyLista(r); }], gastos: [vGastos, bindGastos], cargar: [vCargar, (r) => { bindCargar(r); bindCostumbres(r); }], asesor: [() => vAsesor() + saludHTML() + suscripcionesHTML() + interesesHTML(), (r) => { bindAsesor(r); bindSuscripciones(r); }], rescate: [() => vRescate() + `<div class="card" style="margin-top:16px"><h3>🧮 ¿Y las deudas?</h3><div class="small">Qué pagar primero, cuándo quedan libres y si conviene un préstamo para ordenar todo: <a href="#" data-go="deudas"><b>Plan de deudas →</b></a></div></div>`, bindRescate], deudas: [vDeudas, bindDeudas], calendario: [() => vCalendario() + debitosHTML(), bindCalendario], wrapped: [vWrapped, bindWrapped], tarjetas: [() => vTarjetas() + (typeof parcialHTML === "function" ? parcialHTML() : ""), (r) => { bindTarjetas(r); typeof bindParcial === "function" && bindParcial(r); }], provisiones: [vProvisiones, bindProvisiones], viaje: [vViaje, bindViaje], gestiones: [vGestiones, bindGestiones], progreso: [vProgreso, bindProgreso], mesada: [() => vMesada() + (typeof jovenParentHTML === "function" ? jovenParentHTML() : ""), (r) => { bindMesada(r); if (typeof bindJovenParent === "function") bindJovenParent(r); }], plata: [vPlata, bindPlata], super: [vSuper, bindSuper], surtido: [vSurtido, bindSurtido], diario: [vDiario, bindDiario], docs: [vDocs, bindDocs], proyeccion: [vProyeccion],
   fijos: [() => vFijos() + segurosHTML(), (r) => { bindFijos(r); bindSeguros(r); }], ingresos: [() => vIngresos() + irpfHTML(), (r) => { bindIngresos(r); bindIRPF(r); }], prestamos: [vPrestamos, bindPrestamos], ahorro: [vAhorro, (r) => { bindAhorro(r); bindMetas(r); }],
   pendientes: [vPendientes, bindPendientes], config: [() => vConfig() + topesConfigHTML(), (r) => { bindConfig(r); bindTopesConfig(r); if (typeof renderAvisosCfg === "function" && S.user) renderAvisosCfg(); }], permitir: [() => { const h = vPermitir(), sg = typeof sugerenciaTarjetaHTML === "function" ? sugerenciaTarjetaHTML() : ""; if (!sg) return h; const i = h.indexOf('<div class="card" style="margin-top:16px"><h3>🔢'); return i > 0 ? h.slice(0, i) + sg + h.slice(i) : h + sg; }, (r) => { bindPermitir(r); const a = $("#simUsarMejor"); a && (a.onclick = (e) => { e.preventDefault(); SIM.medio = a.dataset.t; render(); }); }], cazador: [() => vCazador() + uteHTML() + planesHTML(), (r) => { bindCazador(r); bindUTE(r); bindPlanes(r); }], informes: [() => { const h = vInformes(); const i = h.indexOf('<div class="grid"'); return i > 0 ? h.slice(0, i) + hormigaHTML() + mapaCalorHTML() + h.slice(i) : h + hormigaHTML() + mapaCalorHTML(); }, bindInformes], beneficios: [vBeneficios, bindBeneficios]
 };
