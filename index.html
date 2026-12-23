@@ -4692,13 +4692,14 @@ function vSuper() {
   <div class="card" style="margin-top:16px"><h3>📝 Lista de compras <span class="hint">lo que comprás seguido, con el lugar más barato</span></h3>
     ${frec.map(x => { const e = Object.entries(x.porCom).sort((p, q) => p[1] - q[1])[0]; return `<label class="rowbar" style="cursor:pointer"><span class="n"><input type="checkbox" class="supLi" data-t="${esc(x.p)}${e ? " (" + esc(e[0]) + " " + money(e[1]) + ")" : ""}"> ${esc(x.p)}</span><span class="v tiny">${e ? esc(e[0]) + " " + money(e[1]) : ""}</span></label>`; }).join("") || `<div class="small mut">Aparece cuando tengas algunos tickets.</div>`}
     ${frec.length ? `<button class="btn sm" id="supCopy" style="margin-top:8px">📋 Copiar los marcados</button>` : ""}</div>
-  <div class="card" style="margin-top:16px"><h3>🧾 Últimos tickets</h3>${TK.map(t => `<details style="border-bottom:1px solid var(--line);padding:6px 0"><summary style="cursor:pointer"><b>${esc(t.comercio || "Ticket")}</b> · ${fmtDate(t.fecha)} · ${money(t.total)} <span class="tiny mut">${(t.items || []).length} productos</span></summary>${(t.items || []).map(it => `<div class="rowbar"><span class="n">${esc(it.p)} <span class="tiny mut">x${fmt(+it.cant || 1, 0)} · ${esc(it.cat)}</span></span><span class="v">${money(+it.total || 0)}</span></div>`).join("")}<a href="#" class="tiny" data-tkdel="${esc(t.id)}">Borrar este detalle</a></details>`).join("") || `<div class="small mut">Todavía no hay tickets con detalle.</div>`}</div>`;
+  <div class="card" style="margin-top:16px"><h3>🧾 Últimos tickets</h3>${TK.map(t => `<details style="border-bottom:1px solid var(--line);padding:6px 0"><summary style="cursor:pointer"><b>${esc(t.comercio || "Ticket")}</b> · ${fmtDate(t.fecha)} · ${money(t.total)} <span class="tiny mut">${(t.items || []).length} productos</span></summary>${(t.items || []).map(it => `<div class="rowbar"><span class="n">${esc(it.p)} <span class="tiny mut">x${fmt(+it.cant || 1, 0)} · ${esc(it.cat)}</span></span><span class="v">${money(+it.total || 0)}</span></div>`).join("")}<a href="#" class="tiny" data-tkcom="${esc(t.id)}" data-n="${esc(t.comercio || "")}">✏️ Comercio</a> · <a href="#" class="tiny" data-tkdel="${esc(t.id)}">Borrar este detalle</a></details>`).join("") || `<div class="small mut">Todavía no hay tickets con detalle.</div>`}</div>`;
 }
 function bindSuper(r) {
   const q = s => r.querySelector(s);
   q("#supScan") && (q("#supScan").onchange = async e => { const fs = [...e.target.files]; if (!fs.length) return; S.adj = []; for (const f of fs.slice(0, 5)) S.adj.push(await fileToAdj(f)); S.chatOpen = true; renderChat(); sendChat("Este es un ticket de compra: leé todos los productos y proponé cargarlo con el detalle.", "🧾 Ticket de compra"); });
   q("#smAdd") && (q("#smAdd").onclick = () => { const c = q("#smC").value.trim(), m = +q("#smM").value; if (!c || !(m > 0)) return toast("Completá qué y el máximo"); cfgSuper().push({ tipo: q("#smT").value, clave: c, max: m, unidad: q("#smU").value, periodo: q("#smP").value }); commit("Meta del súper agregada"); });
   r.querySelectorAll("[data-smdel]").forEach(a => a.onclick = ev => { ev.preventDefault(); cfgSuper().splice(+a.dataset.smdel, 1); commit("Meta quitada"); });
+  r.querySelectorAll("[data-tkcom]").forEach(a => a.onclick = async ev => { ev.preventDefault(); const v = prompt("¿En qué comercio fue esta compra?", a.dataset.n || ""); if (v == null || !v.trim()) return; try { await renombrarComercioTicket(a.dataset.tkcom, v.trim().slice(0, 60)); commit("Comercio cambiado"); } catch (e) { toast("No pude cambiarlo: " + e.message); } });
   r.querySelectorAll("[data-tkdel]").forEach(a => a.onclick = async ev => { ev.preventDefault(); if (!confirm("¿Borrar el detalle de este ticket? (el gasto queda)")) return; try { await borrarTicket(a.dataset.tkdel); commit("Detalle borrado"); } catch (e) { toast(e.message); } });
   q("#supCopy") && (q("#supCopy").onclick = () => { const t = [...r.querySelectorAll(".supLi:checked")].map(x => "• " + x.dataset.t).join("\n"); if (!t) return toast("Marcá algo primero"); navigator.clipboard.writeText("Lista de compras\n" + t).then(() => toast("Lista copiada"), () => toast("No pude copiar")); });
 }
@@ -4707,14 +4708,23 @@ const CATS_BASICOS = ["Almacén", "Lácteos y huevos", "Frutas y verduras", "Lim
 const CATS_NO_SURTIDO = ["Medicamentos", "Ropa y calzado", "Tecnología", "Librería y útiles", "Comida preparada"];
 const medItem = it => { const m = String(it.med || "").trim().toLowerCase(); return m === "kg" ? "kg" : (m === "l" || m === "lt" || m === "litro" || m === "litros") ? "L" : "unid"; };
 function normItemMed(it) { // si es kg/L y la cantidad tiene decimales, se pesó al corte: la cantidad ya son los kilos
-  const med = medItem(it), cant = +it.cant || 1; let tam = +it.tam || 0, corte = false;
+  const med = medItem(it), cant = +it.cant || 1, unit = +it.unit || 0, tot = +it.total || 0; let tam = +it.tam || 0, corte = false, qty = null;
   if (med !== "unid" && cant % 1 !== 0) { tam = 1; corte = true; }
   if (!(tam > 0)) tam = 1;
   if (med === "kg" && ["Frutas y verduras", "Carne, pollo y pescado", "Fiambres y quesos"].includes(it.cat)) corte = true; // se muestra en kilos
+  if (med !== "unid" && cant === 1 && unit > 0 && tot > 0 && unit >= tot * 1.5) { qty = tot / unit; tam = 1; corte = true; } // el precio unitario es por kilo: los kilos salen del total
   if (med === "unid") tam = Math.max(1, Math.round(tam));
-  return { med, tam, corte };
+  return { med, tam, corte, qty: qty != null ? qty : cant * tam };
 }
-const cantStd = it => { const n = normItemMed(it); return (+it.cant || 1) * n.tam; };
+const cantStd = it => normItemMed(it).qty;
+const COMERCIO_GENERICO = /^(super(mercado)?|s[uú]per|autoservicio|almac[eé]n|ticket|compra|comercio)?$/i;
+function nomComercio(c) {
+  const s = String(c || "").trim(), n = normProd(s);
+  if (/\bta ?-? ?ta\b|^tata\b/.test(n)) return "Ta-Ta";
+  if (/g[eé]ant/.test(n)) return "Géant"; if (/^devoto/.test(n)) return "Devoto"; if (/^disco\b/.test(n)) return "Disco";
+  if (/^el dorado/.test(n)) return "El Dorado"; if (/tienda inglesa/.test(n)) return "Tienda Inglesa"; if (/multiahorro/.test(n)) return "Multiahorro";
+  return COMERCIO_GENERICO.test(s) ? "Súper sin nombre" : s;
+}
 const numTxt = x => String(+(+x).toFixed(3)).replace(".", ",");
 const esDescuento = it => (+it.total || 0) < 0;
 function basesConocidas() { const B = {}; tickets().forEach(t => (t.items || []).forEach(it => { if (it.base && !/^descuento/i.test(it.base)) B[it.base] = (B[it.base] || 0) + 1; })); return Object.entries(B).sort((a, b) => b[1] - a[1]).map(x => x[0]); }
@@ -4737,10 +4747,10 @@ function surtidoDatos() {
       const n = normItemMed(it), baseN = normProd(it.base || it.p); if (!baseN) return;
       const key = baseN + "|" + n.med;
       const x = P[key] = P[key] || { key, baseN, base: it.base || it.p, cat: it.cat, med: n.med, qty: 0, total: 0, bruto: 0, tks: {}, tams: {}, precios: [], corte: false };
-      const q = (+it.cant || 1) * n.tam;
+      const q = n.qty;
       x.qty += q; x.total += v; x.bruto += v; x.tks[t.id || (t.fecha + t.comercio)] = 1;
       x.tams[n.tam] = (x.tams[n.tam] || 0) + 1; if (n.corte) x.corte = true;
-      if (q > 0 && v > 0) x.precios.push({ fecha: t.fecha, comercio: t.comercio || "?", u: v / q, tam: n.tam });
+      if (q > 0 && v > 0) x.precios.push({ fecha: t.fecha, comercio: nomComercio(t.comercio), u: v / q, tam: n.tam });
     });
   });
   Object.entries(descBase).forEach(([b, v]) => { const cand = Object.values(P).filter(x => x.baseN === b).sort((p, q) => q.total - p.total)[0]; if (cand) cand.total += v; else descSueltos += v; });
@@ -4750,7 +4760,8 @@ function surtidoDatos() {
     const uProm = x.qty ? Math.max(0, x.total) / x.qty : 0, uBruto = x.qty ? x.bruto / x.qty : 0;
     const porCom = {}; x.precios.forEach(p => { porCom[p.comercio] = Math.min(porCom[p.comercio] ?? Infinity, p.u); });
     const porTam = {}; x.precios.forEach(p => { porTam[p.tam] = Math.min(porTam[p.tam] ?? Infinity, p.u); });
-    const barato = Object.entries(porCom).sort((a, b) => a[1] - b[1])[0] || null;
+    const mismoTam = {}; x.precios.filter(p => p.tam === tamTip).forEach(p => { mismoTam[p.comercio] = Math.min(mismoTam[p.comercio] ?? Infinity, p.u); });
+    const barato = Object.entries(Object.keys(mismoTam).length ? mismoTam : porCom).sort((a, b) => a[1] - b[1])[0] || null;
     const paqLabel = x.med === "unid" ? (tamTip > 1 ? "paquete x" + tamTip : "unid.") : tamTip === 1 ? x.med : numTxt(tamTip) + " " + x.med;
     const peso = x.med !== "unid" && tamTip === 1;
     return Object.assign(x, { n: Object.keys(x.tks).length, tamTip, qtyMes, paqMes, gastoMes, uProm, uBruto, porCom, porTam, barato, paqLabel, peso, precioPaq: uProm * tamTip });
@@ -4766,7 +4777,9 @@ function listaSurtido(D) {
   const enLista = D.items.filter(x => (x.n >= 2 || C.extra.includes(x.key) || (D.dias < 60 && CATS_BASICOS.includes(x.cat))) && !C.quitar.includes(x.key)).map(fila);
   const otros = D.items.filter(x => !enLista.some(y => y.key === x.key)).map(fila);
   const total = enLista.reduce((s, x) => s + x.costo, 0), totalRec = enLista.reduce((s, x) => s + x.rec * x.precioPaq, 0);
-  return { enLista, otros, total, totalRec, ahorro: Math.max(0, totalRec - total) };
+  const porSuper = {}; enLista.forEach(x => { const c = x.barato ? x.barato[0] : "Sin precio"; const pb = x.barato ? Math.min(x.barato[1] * x.tamTip, x.precioPaq || Infinity) : x.precioPaq; (porSuper[c] = porSuper[c] || { c, items: [], total: 0 }).items.push(x); porSuper[c].total += x.cant * pb; });
+  const totalBarato = Object.values(porSuper).reduce((s, g) => s + g.total, 0);
+  return { enLista, otros, total, totalRec, ahorro: Math.max(0, totalRec - total), porSuper: Object.values(porSuper).sort((a, b) => b.total - a.total), totalBarato };
 }
 function ideasAhorro(D, Ls) {
   const C = cfgSurtido(), out = [];
@@ -4823,11 +4836,14 @@ function consejoPuntos(g, Ls) {
   return "Revisá en el ticket o en la app del comercio en qué se cambian.";
 }
 // ---------- agrupar productos de tickets viejos (una vez, con Gemini)
-async function agruparTicketsViejos() {
-  const TK = tickets().filter(t => (t.items || []).some(it => !it.base));
+const lineaAg = it => `${it.p} | cant ${+it.cant || 1} | unit ${+it.unit || 0} | total ${+it.total || 0}`;
+async function agruparTicketsViejos(todo) {
+  const pend = it => todo || !it.base;
+  const TK = tickets().filter(t => (t.items || []).some(pend));
   if (!TK.length) { toast("Ya están todos agrupados"); return 0; }
-  const nombres = [...new Set(TK.flatMap(t => t.items.filter(it => !it.base).map(it => it.p)))];
-  const sys = `Agrupás productos de tickets de supermercados de Uruguay para calcular cuánto consume una familia por mes. Te paso una lista JSON de nombres tal como quedaron en los tickets. Devolvé SOLO un objeto JSON con cada nombre EXACTO como clave y {"base":"","tam":0,"med":"unid|kg|L"}.
+  const nombres = [...new Set(TK.flatMap(t => t.items.filter(pend).map(lineaAg)))];
+  const sys = `Agrupás productos de tickets de supermercados de Uruguay para calcular cuánto consume una familia por mes. Te paso una lista JSON de líneas de tickets con el formato "nombre | cant N | unit precio unitario | total precio de la línea". Devolvé SOLO un objeto JSON con cada línea EXACTA como clave y {"base":"","tam":0,"med":"unid|kg|L"}. Usá cant, unit y total para entender qué se compró: si unit es el precio de UNA unidad del paquete, tam es el tamaño de esa unidad (ej. "Coca-Cola 2.25 L x2 | cant 2" son 2 botellas de 2,25 L: tam 2.25, no 4.5); si unit es mucho más alto que total con cant 1, unit es precio por kilo.
+- Pan francés, flautas, bizcochos, pizzetas y todo lo que se vende por pieza: "unid" (con tam = piezas del paquete), aunque el nombre diga "grande". Hierbas en atado (menta, perejil) y huevos por maple: "unid".
 - base: el producto genérico, siempre igual para lo mismo aunque cambie la marca o el tamaño, en español, en singular y con mayúscula inicial. Ej.: "Coca-Cola" (todas las Coca), "Yerba", "Azúcar", "Harina", "Pan francés", "Leche", "Queso muzzarella", "Jamón cocido", "Papas congeladas", "Galletitas dulces", "Cerveza", "Hamburguesas", "Carbón".
 - Descuentos y promos: base = el producto al que se aplican si se nota (ej. "Promo 2x $299 Coca-Cola" → "Coca-Cola"); si no, "Descuento".
 - tam y med: tamaño de UNA unidad que se compra. Líquidos en L (Coca 2,25 L → 2.25 L; 500 ml → 0.5 L), pesos en kg (yerba 1 kg → 1 kg; 125 gr → 0.125 kg; "(0.21 kg)" → 0.21 kg). Carnes, fiambres y quesos al corte, frutas y verduras sueltas: kg con tam 1. Lo que se cuenta: "unid" con tam = cuántas unidades trae el paquete (alfajores x6 → 6, hamburguesas x2 → 2, pan x8 → 8; suelto o si no se sabe → 1).
@@ -4840,7 +4856,7 @@ ${basesConocidas().length ? "Si corresponde, usá estos nombres base que ya exis
   }
   let n = 0;
   for (const t of TK) {
-    const items = t.items.map(it => { if (it.base) return it; const m = map[it.p]; if (!m || !m.base) return it; return Object.assign({}, it, { base: String(m.base).slice(0, 40), tam: +m.tam || 0, med: medItem(m) }); });
+    const items = t.items.map(it => { if (!pend(it)) return it; const m = map[lineaAg(it)]; if (!m || !m.base) return it; return Object.assign({}, it, { base: String(m.base).slice(0, 40), tam: +m.tam || 0, med: medItem(m) }); });
     const loc = (S.data.ticketsLocal || []).find(x => x.id === t.id);
     if (loc) { loc.items = items; n++; continue; }
     if (typeof sb !== "undefined" && sb) {
@@ -4862,7 +4878,7 @@ Ideas de ahorro: ${I.map(c => `${c.txt} → ${money(c.ahorro)}/mes`).join("; ") 
 Puntos de comercios: ${P.map(g => `${g.nom}: ${g.saldo == null ? "saldo desconocido" : fmt(g.saldo) + " puntos"} (${g.consejo})`).join("; ") || "ninguno anotado"}.`;
 }
 function reglasSurtido() {
-  return `SURTIDO MENSUAL: si preguntan qué comprar en el mes, cuánto gastan por mes de un producto o cómo ahorrar en el súper, usá "Surtido mensual" (cantidades por mes y lista ya calculadas) y mandalos a la pantalla 🧺 Surtido mensual. Si el ticket muestra puntos de un programa del comercio (Plus de Ta-Ta, Más de Disco/Géant, Farmacard, Tienda Inglesa u otro), agregá en ticket_items "puntos":{"programa":"","generados":0,"saldo":0,"vence":"YYYY-MM-DD o vacío"} con lo que diga el ticket (saldo null si no lo dice); si no muestra puntos, no lo pongas. Para usar puntos, sugerí cambiarlos por cosas del surtido antes que premios, y que confirmen catálogo y vencimiento en la app del comercio: no inventes valores de canje.`;
+  return `COMERCIO DEL TICKET: poné en "comercio" el nombre del local tal como aparece en el ticket (ej. Ta-Ta, Devoto, Géant, El Dorado, Lo de Nando). Si el ticket no muestra el nombre del comercio, no pongas "Supermercado": preguntá en qué comercio fue antes de proponer ticket_items. SURTIDO MENSUAL: si preguntan qué comprar en el mes, cuánto gastan por mes de un producto o cómo ahorrar en el súper, usá "Surtido mensual" (cantidades por mes y lista ya calculadas) y mandalos a la pantalla 🧺 Surtido mensual. Si el ticket muestra puntos de un programa del comercio (Plus de Ta-Ta, Más de Disco/Géant, Farmacard, Tienda Inglesa u otro), agregá en ticket_items "puntos":{"programa":"","generados":0,"saldo":0,"vence":"YYYY-MM-DD o vacío"} con lo que diga el ticket (saldo null si no lo dice); si no muestra puntos, no lo pongas. Para usar puntos, sugerí cambiarlos por cosas del surtido antes que premios, y que confirmen catálogo y vencimiento en la app del comercio: no inventes valores de canje.`;
 }
 // ---------- pantalla
 function vSurtido() {
@@ -4884,10 +4900,15 @@ function vSurtido() {
   ${D.sinBase ? `<div class="banner" style="margin-top:12px">🔗 Hay ${D.sinBase} productos de tickets viejos sin agrupar (por ejemplo "Coca no retornable" y "Coca pet 3 l" cuentan separado). <button class="btn sm blue" id="sAgrupar">Agrupar con la IA</button> <span class="tiny mut">usa tu clave de Gemini, una sola vez</span></div>` : ""}
   <div class="card" style="margin-top:16px"><h3>📝 Lista del surtido del mes <span class="hint">cantidad para un mes, con lo que pagaste en promedio</span></h3>
     ${orden.map(([cat, xs]) => `<div class="tiny mut" style="margin:10px 0 2px;font-weight:600">${CATS_VIGILAR.includes(cat) ? "⚠️ " : ""}${esc(cat)}</div>` + xs.sort((a, b) => b.costo - a.costo).map(x => `<div class="rowbar" style="align-items:center">
-      <span class="n">${esc(x.base)} <span class="tiny mut">${x.paqLabel}${x.cant !== x.rec ? ` · promedio ${numTxt(x.rec)}` : ""}${x.barato && Object.keys(x.porCom).length > 1 ? ` · más barato en ${esc(x.barato[0])}` : ""}</span></span>
+      <span class="n">${esc(x.base)} <span class="tiny mut">${x.paqLabel}${x.cant !== x.rec ? ` · promedio ${numTxt(x.rec)}` : ""}${x.barato ? ` · ${Object.keys(x.porCom).length > 1 ? "más barato en" : "en"} ${esc(x.barato[0])} ${money(x.barato[1] * x.tamTip)}` : ""}</span></span>
       <span class="v" style="display:flex;gap:6px;align-items:center;white-space:nowrap"><button class="btn sm" data-scant="${esc(x.key)}" data-d="-${x.paso}">−</button><b style="min-width:30px;text-align:center">${numTxt(x.cant)}</b><button class="btn sm" data-scant="${esc(x.key)}" data-d="${x.paso}">+</button><span style="min-width:72px;text-align:right">${money(x.costo)}</span><a href="#" data-squit="${esc(x.key)}" title="Sacar de la lista" style="text-decoration:none">✕</a></span></div>`).join("")).join("") || `<div class="small mut">Todavía no hay productos que se repitan. Abajo podés sumar los que compraste una vez.</div>`}
     <div class="rowbar" style="margin-top:10px;border-top:1px solid var(--line);padding-top:8px"><span class="n"><b>Total estimado del surtido</b></span><span class="v"><b>${money(Ls.total)}</b></span></div>
     <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm blue" id="sWa">📲 Mandar por WhatsApp</button><button class="btn sm" id="sCopy">📋 Copiar</button><button class="btn sm" id="sReset">↺ Volver al promedio</button></div></div>
+  ${Ls.porSuper.length ? `<div class="card" style="margin-top:16px"><h3>🏪 Dónde comprar cada cosa <span class="hint">el súper donde te salió más barato, según tus tickets</span></h3>
+    ${Ls.porSuper.map(g => `<div style="border-bottom:1px solid var(--line);padding:8px 0"><div class="rowbar"><span class="n"><b>${esc(g.c)}</b> <span class="tiny mut">${g.items.length} productos</span></span><span class="v"><b>${money(g.total)}</b></span></div><div class="small">${g.items.map(x => `${esc(x.base)} ${x.peso ? numTxt(x.cant) + " " + x.med : numTxt(x.cant) + (x.paqLabel === "unid." ? "" : " × " + x.paqLabel)}${x.barato ? ` (${money(x.barato[1] * x.tamTip)}${x.peso ? " el " + (x.med === "L" ? "litro" : "kilo") : ""})` : ""}`).join(" · ")}</div></div>`).join("")}
+    ${Ls.total > Ls.totalBarato + 30 ? `<div class="rowbar" style="margin-top:8px"><span class="n">Comprando cada cosa donde sale más barato</span><span class="v"><b>${money(Ls.totalBarato)}</b> <span class="pos tiny">${money(Ls.total - Ls.totalBarato)} menos por mes</span></span></div>` : ""}
+    ${Ls.porSuper.some(g => g.c === "Súper sin nombre") ? `<div class="tiny mut" style="margin-top:6px">"Súper sin nombre" es un ticket que no dice el comercio: ponele el nombre en 🧾 Compras con ticket → Últimos tickets → ✏️ Comercio.</div>` : ""}
+    <div class="tiny mut" style="margin-top:6px">Si un producto quedó mal agrupado o con una cantidad rara, <a href="#" id="sReagrupar">volvé a agrupar todo con la IA</a>. Los precios son los que pagaste vos en cada lugar. Si algo lo compraste en un solo súper, no hay con qué comparar todavía.</div></div>` : ""}
   ${Ls.otros.length ? `<details class="card" style="margin-top:16px"><summary style="cursor:pointer"><b>➕ Compraste una sola vez (${Ls.otros.length})</b> <span class="tiny mut">sumalos a la lista si los comprás todos los meses</span></summary>${Ls.otros.map(x => `<div class="rowbar"><span class="n">${esc(x.base)} <span class="tiny mut">${numTxt(x.rec)} ${x.paqLabel}</span></span><span class="v">${money(x.rec * x.precioPaq)} <button class="btn sm" data-sadd="${esc(x.key)}">Sumar</button></span></div>`).join("")}</details>` : ""}
   <div class="card" style="margin-top:16px"><h3>💡 Ideas para ahorrar ${maxIdea ? `<span class="hint">haciendo todas, hasta ${money(maxIdea)} por mes (${money(maxIdea * 12)} al año)</span>` : ""}</h3>
     ${I.map(c => `<div class="rowbar" style="align-items:center"><span class="n">${c.e} ${esc(c.txt)}</span><span class="v" style="white-space:nowrap"><span class="pos">${money(c.ahorro)}/mes</span> ${c.nueva != null ? (c.hecho ? `<span class="pill green">✔ en la lista</span>` : `<button class="btn sm" data-sapl="${esc(c.key)}" data-n="${c.nueva}">Aplicar</button>`) : ""}</span></div>`).join("") || `<div class="small mut">Aparecen cuando haya más tickets: comparan comercios, tamaños y lo que conviene recortar.</div>`}
@@ -4904,12 +4925,21 @@ function bindSurtido(r) {
   r.querySelectorAll("[data-squit]").forEach(a => a.onclick = ev => { ev.preventDefault(); const k = a.dataset.squit; C().quitar.push(k); C().extra = C().extra.filter(x => x !== k); delete C().cant[k]; commit("Sacado de la lista"); });
   r.querySelectorAll("[data-sadd]").forEach(b => b.onclick = () => { const k = b.dataset.sadd; C().extra.push(k); C().quitar = C().quitar.filter(x => x !== k); commit("Sumado a la lista"); });
   r.querySelectorAll("[data-sapl]").forEach(b => b.onclick = () => { C().cant[b.dataset.sapl] = +b.dataset.n; commit("Cambio aplicado en la lista"); });
-  const texto = () => { const L = lista(); if (!L || !L.enLista.length) return ""; return "🧺 Surtido del mes\n" + L.enLista.map(x => `• ${numTxt(x.cant)} ${x.med === "unid" ? "" : x.peso ? x.med + " de " : "× " + x.paqLabel + " "}${x.base}`.replace(/\s+/g, " ")).join("\n") + `\nTotal estimado: ${money(L.total)}`; };
+  const texto = () => { const L = lista(); if (!L || !L.enLista.length) return ""; const li = x => `• ${numTxt(x.cant)} ${x.med === "unid" && x.tamTip === 1 ? "" : x.peso ? x.med + " de " : "× " + x.paqLabel + " "}${x.base}`.replace(/\s+/g, " ");
+    return "🧺 Surtido del mes\n" + L.porSuper.map(g => `\n🏪 ${g.c} (≈ ${money(g.total)})\n` + g.items.map(li).join("\n")).join("\n") + `\n\nTotal estimado: ${money(L.totalBarato)}`; };
   q("#sCopy") && (q("#sCopy").onclick = () => { const t = texto(); if (!t) return toast("La lista está vacía"); navigator.clipboard.writeText(t).then(() => toast("Lista copiada"), () => toast("No pude copiar")); });
   q("#sWa") && (q("#sWa").onclick = () => { const t = texto(); if (!t) return toast("La lista está vacía"); window.open("https://wa.me/?text=" + encodeURIComponent(t), "_blank"); });
   q("#sReset") && (q("#sReset").onclick = () => { if (!confirm("¿Volver todas las cantidades al promedio?")) return; C().cant = {}; commit("Lista en el promedio"); });
   q("#sAgrupar") && (q("#sAgrupar").onclick = async () => { const b = q("#sAgrupar"); b.disabled = true; b.textContent = "Agrupando…"; try { const n = await agruparTicketsViejos(); commit(n ? `Listo: ${n} tickets agrupados` : "Nada para agrupar"); } catch (e) { b.disabled = false; b.textContent = "Agrupar con la IA"; toast("No pude agrupar: " + e.message); } });
+  q("#sReagrupar") && (q("#sReagrupar").onclick = async ev => { ev.preventDefault(); if (!confirm("¿Volver a agrupar todos los productos de los tickets con la IA? Usa tu clave de Gemini.")) return; toast("Agrupando…"); try { const n = await agruparTicketsViejos(true); commit(`Listo: ${n} tickets agrupados de nuevo`); } catch (e) { toast("No pude agrupar: " + e.message); } });
   q("#pcAnotar") && (q("#pcAnotar").onclick = () => { C(); modal("Anotar saldo de puntos", [["programa", "Programa", "sel", PROG_COM.map(p => p.n).concat(["Otro"])], ["otro", "Si es otro, ¿cuál?", "text"], ["saldo", "Puntos que tenés hoy", "num"], ["fecha", "Fecha", "date"]], { programa: PROG_COM[0].n, fecha: todayISO() }, v => { const nom = v.programa === "Otro" ? (v.otro || "").trim() : v.programa; if (!nom || v.saldo == null) return toast("Faltan el programa o los puntos"); S.data.config.puntosCom[nom] = { saldo: +v.saldo, fecha: v.fecha || todayISO() }; commit("Saldo anotado"); }); });
+}
+async function renombrarComercioTicket(id, nombre) {
+  const loc = (S.data.ticketsLocal || []).find(x => x.id === id); if (loc) { loc.comercio = nombre; return; }
+  const t = (S.tickets || []).find(x => x.id === id); if (!t) throw new Error("No encontré el ticket");
+  const { id: _i, por, _ts, ...resto } = t; const data = Object.assign({}, resto, { __ticket: true, comercio: nombre });
+  const r = await sb.from("movimientos").update({ data, updated_at: new Date().toISOString() }).eq("id", id); if (r.error) throw r.error;
+  t.comercio = nombre;
 }
 
 // avisos en el Panel cuando una meta del súper se pasa
