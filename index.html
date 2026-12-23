@@ -4713,6 +4713,10 @@ function normItemMed(it) { // si es kg/L y la cantidad tiene decimales, se pesó
   if (!(tam > 0)) tam = 1;
   if (med === "kg" && ["Frutas y verduras", "Carne, pollo y pescado", "Fiambres y quesos"].includes(it.cat)) corte = true; // se muestra en kilos
   if (med !== "unid" && cant === 1 && unit > 0 && tot > 0 && unit >= tot * 1.5) { qty = tot / unit; tam = 1; corte = true; } // el precio unitario es por kilo: los kilos salen del total
+  if (qty == null && med !== "unid" && cant % 1 === 0 && Math.abs(tam - 1) < 1e-9) { // el peso viene en el nombre: "(0.21 kg)", "300 g", "1,5 L"
+    const m = String(it.p || "").toLowerCase().match(/(\d+(?:[.,]\d+)?)\s*(kg|kgs|kilos?|grs?|g|gramos|l|lt|lts|litros?|ml|cc)\b/);
+    if (m) { let w = parseFloat(m[1].replace(",", ".")); if (/^(g|gr|grs|gramos|ml|cc)$/.test(m[2])) w = w / 1000; if (w > 0 && w < 50) tam = w; }
+  }
   if (med === "unid") tam = Math.max(1, Math.round(tam));
   return { med, tam, corte, qty: qty != null ? qty : cant * tam };
 }
