@@ -1872,7 +1872,7 @@ function renderChat() {
   if (!S.chatOpen) { el.innerHTML = `<button class="fab" onclick="openChat()" title="Hablá con tu asesor">🤖<span>Asesor</span></button>`; return; }
   const chips = ["📷 Foto de una factura", "🧾 Revisar estado de cuenta", ...(CHIPS[S.view] || ["¿Cómo vengo este mes?"])];
   const msgs = S.chat.map((m, i) => {
-    if (m.role === "user") return `<div class="bub me">${esc(m.text)}${m.files ? `<div class="tiny" style="opacity:.85;margin-top:4px">📎 ${m.files.map(esc).join(", ")}</div>` : ""}</div>`;
+    if (m.role === "user") return `<div class="bub me">${esc(m.text)}${m.files ? `<div class="tiny" style="opacity:.85;margin-top:4px">📎 ${m.files.map(esc).join(", ")}</div>` : ""}${m._cola ? `<div class="tiny" style="opacity:.85;margin-top:4px">⏳ en espera: se manda apenas termine la respuesta anterior</div>` : ""}</div>`;
     let acts = "";
     if (m.acciones && m.acciones.length) {
       const pend = m.acciones.filter(a => !a._hecho && !a._desc);
@@ -1884,7 +1884,7 @@ function renderChat() {
     }
     return `<div class="bub ai">${mdLite(m.text)}${m.grafico && typeof graficoHTML === "function" ? graficoHTML(m.grafico) : ""}${acts}</div>`;
   }).join("");
-  el.innerHTML = `<div class="fchat"><div class="fhd"><span>🤖 Tu asesor</span><span class="tiny" style="opacity:.8">${S._model ? esc(S._model) : ""}</span><div class="spacer"></div>
+  const html = `<div class="fchat"><div class="fhd"><span>🤖 Tu asesor</span><span class="tiny" style="opacity:.8">${S._model ? esc(S._model) : ""}</span><div class="spacer"></div>
     ${S.chat.length ? `<button class="icon-btn" style="color:#fff" onclick="S.chat=[];renderChat()" title="Borrar conversación">🗑</button>` : ""}<button class="icon-btn" style="color:#fff" onclick="S.chatOpen=false;renderChat()" title="Cerrar">✕</button></div>
     ${!hasKey() ? `<div class="fbody"><div class="msg info"><span class="e">🔑</span><span>Primero cargá tu clave de Gemini en <a href="#" onclick="S.view='config';render();return false">Configuración</a>.</span></div></div>` : `
     <div class="fbody" id="fcLog">${msgs || `<div class="empty small">Hola 👋 Preguntame lo que quieras, o decime qué gastaste y lo cargo.<br><br>🎤 Podés hablarme y 📎 mandarme un ticket o el resumen de la tarjeta.</div>`}${S.chatBusy ? `<div class="bub ai"><span class="dots">Pensando</span></div>` : ""}</div>
@@ -1892,13 +1892,21 @@ function renderChat() {
     ${S.adj.length ? `<div class="fadj">${S.adj.map((f, i) => `<span class="tag">📎 ${esc(f.name)} <a href="#" data-rmadj="${i}">✕</a></span>`).join(" ")}</div>` : ""}
     <div class="fin"><button class="icon-btn big" id="fcCam" title="Sacar foto a un ticket o factura">📷</button><button class="icon-btn big" id="fcAtt" title="Adjuntar ticket, foto o PDF">📎</button>${("webkitSpeechRecognition" in window || "SpeechRecognition" in window) ? `<button class="icon-btn big" id="fcMic" title="Hablar">🎤</button>` : ""}
       <textarea id="fcIn" placeholder="${S.adj.length ? "Comentá qué es o qué querés hacer (opcional)… o tocá ➤ y lo reviso" : "Escribí o dictá… (Enter para enviar)"}">${esc(S._draft || "")}</textarea><button class="btn blue" id="fcSend">➤</button></div>`}</div>`;
+  // el cuadro de escribir no se reemplaza: así no pierde el foco ni el teclado al mandar o al llegar la respuesta
+  const oldW = el.querySelector(".fchat"), oldFin = oldW && oldW.querySelector(":scope > .fin");
+  if (oldFin && hasKey()) {
+    const tmp = document.createElement("div"); tmp.innerHTML = html; const nw = tmp.firstElementChild, nFin = nw.querySelector(":scope > .fin");
+    [...oldW.children].forEach(c => { if (c !== oldFin) c.remove(); });
+    [...nw.children].forEach(c => { if (c !== nFin) oldW.insertBefore(c, oldFin); });
+    const ot = oldFin.querySelector("#fcIn"), ntx = nFin && nFin.querySelector("#fcIn"); if (ot && ntx) ot.placeholder = ntx.placeholder;
+  } else el.innerHTML = html;
   const log = $("#fcLog"); if (log) log.scrollTop = log.scrollHeight;
   bindChat(el);
 }
 function bindChat(el) {
   const tin = $("#fcIn"); if (!tin) return;
-  tin.addEventListener("input", () => S._draft = tin.value);
-  tin.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChat(tin.value); } });
+  tin.oninput = () => S._draft = tin.value;
+  tin.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChat(tin.value); } };
   $("#fcSend").onclick = () => sendChat(tin.value);
   el.querySelectorAll("[data-fq]").forEach(b => b.onclick = () => { if (b.dataset.fq.startsWith("📎")) $("#fcAtt").click(); else if (b.dataset.fq.startsWith("📷")) fotoFactura(); else if (b.dataset.fq.startsWith("🧾")) revisarEstado(); else sendChat(b.dataset.fq); });
   const cam = $("#fcCam"); if (cam) cam.onclick = () => fotoFactura();
@@ -1938,13 +1946,19 @@ function dictar(btn, tin) {
   rec.start();
 }
 async function sendChat(q, ver) {
-  q = (q || "").trim(); if ((!q && !S.adj.length) || S.chatBusy) return;
+  q = (q || "").trim(); if (!q && !S.adj.length) return;
   let ver0 = ver; if (!q) { q = "Revisá este archivo: decime qué es, comentame lo importante y proponé qué cargar o actualizar en la app."; ver0 = ver || "Revisá este archivo"; } ver = ver0;
   const files = S.adj.splice(0); if (files.length) S._ultAdj = files;
-  S.chat.push({ role: "user", text: ver || q, prompt: ver ? q : undefined, files: files.length ? files.map(f => f.name) : null });
-  S._draft = ""; S.chatBusy = true; renderChat();
+  const um = { role: "user", text: ver || q, prompt: ver ? q : undefined, files: files.length ? files.map(f => f.name) : null };
+  S.chat.push(um); S._draft = ""; { const t = $("#fcIn"); if (t) t.value = ""; }
+  if (S.chatBusy) { um._cola = true; (S.chatQ = S.chatQ || []).push({ um, q, files }); renderChat(); return; }
+  return runChat(um, q, files);
+}
+async function runChat(um, q, files) {
+  S.chatBusy = true; um._cola = false; renderChat();
+  const ponerRespuesta = r => { const k = S.chat.indexOf(um); if (k >= 0) S.chat.splice(k + 1, 0, r); };
   try {
-    const hist = S.chat.slice(-14, -1).map(m => ({ role: m.role === "user" ? "user" : "model", parts: [{ text: m.role === "user" ? (m.prompt || m.text) + (m.files ? ` [adjuntó: ${m.files.join(", ")}]` : "") : JSON.stringify({ respuesta: m.text, acciones: (m.acciones || []).map(a => { const { _sel, _dup, _hecho, _desc, _okMedio, _okCuotas, faltan, ...x } = a; return Object.assign(x, { estado: _hecho ? "cargada" : _desc ? "descartada" : "pendiente" }); }) }) }] }));
+    const iu = S.chat.indexOf(um), hist = S.chat.slice(Math.max(0, iu - 13), Math.max(0, iu)).map(m => ({ role: m.role === "user" ? "user" : "model", parts: [{ text: m.role === "user" ? (m.prompt || m.text) + (m.files ? ` [adjuntó: ${m.files.join(", ")}]` : "") : JSON.stringify({ respuesta: m.text, acciones: (m.acciones || []).map(a => { const { _sel, _dup, _hecho, _desc, _okMedio, _okCuotas, faltan, ...x } = a; return Object.assign(x, { estado: _hecho ? "cargada" : _desc ? "descartada" : "pendiente" }); }) }) }] }));
     const parts = [{ text: q }, ...files.map(f => ({ inlineData: { mimeType: f.mime, data: f.data } }))];
     hist.push({ role: "user", parts });
     const raw = await geminiAsk(hist, contextoChat(), { json: true, temp: 0.2 });
@@ -1957,9 +1971,11 @@ async function sendChat(q, ver) {
       j = parseJSON(raw2) || { respuesta: raw2, acciones: [] };
     }
     const acciones = (Array.isArray(j.acciones) ? j.acciones : []).filter(a => a && a.tipo).map(a => { a._dup = isDup(a); a._sel = !a._dup; return a; });
-    S.chat.push({ role: "model", text: String(j.respuesta || "").trim() || (acciones.length ? "Esto es lo que voy a cargar:" : "(sin respuesta)"), acciones, grafico: j.grafico && typeof j.grafico === "object" ? j.grafico : null });
-  } catch (e) { S.chat.push({ role: "model", text: "⚠️ " + e.message }); }
-  S.chatBusy = false; renderChat();
+    ponerRespuesta({ role: "model", text: String(j.respuesta || "").trim() || (acciones.length ? "Esto es lo que voy a cargar:" : "(sin respuesta)"), acciones, grafico: j.grafico && typeof j.grafico === "object" ? j.grafico : null });
+  } catch (e) { ponerRespuesta({ role: "model", text: "⚠️ " + e.message }); }
+  S.chatBusy = false;
+  const nx = (S.chatQ || []).shift(); if (nx) return runChat(nx.um, nx.q, nx.files);
+  renderChat();
 }
 const ACT_F = {
   movimiento: () => [["fecha", "Fecha", "date"], ["tipoMov", "Tipo", "sel", L.tipos], ["descripcion", "Descripción", "text"], ["categoria", "Categoría", "sel", L.cats()], ["persona", "Persona", "sel", L.pers()], ["moneda", "Moneda", "sel", L.monedas], ["monto", "Monto", "num"], ["medio", "Medio / cuenta", "sel", L.medios()], ["cuotas", "Cuotas (tarjeta)", "num"]],
