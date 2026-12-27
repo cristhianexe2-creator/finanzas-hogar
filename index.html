@@ -5498,7 +5498,7 @@ function periodoFacturas(m) {
 }
 function cuandoTxt(x) {
   if (x.tipo === "tarjeta") return x.dv < 0 ? `venció ${fechaDM(x.o.vence)}` : x.dv === 0 ? `vence HOY ${fechaDM(x.o.vence)}` : `vence ${fechaDM(x.o.vence)}`;
-  if (x.vence === null) return `en ${E.mesLargo(x.m).split(" ")[0]} (sin día fijo)`;
+  if (x.vence === null) return `en ${E.mesLargo(x.m).split(" ")[0]} · sin fecha de vencimiento`;
   return x.dv < 0 ? `venció ${fechaDM(x.vence)}` : x.dv === 0 ? `vence HOY ${fechaDM(x.vence)}` : `vence ${fechaDM(x.vence)}`;
 }
 const urgeX = x => x.dv !== null && x.dv !== undefined && x.dv <= 0;
@@ -5522,7 +5522,7 @@ function pagosPeriodoHTML() {
         <span style="display:flex;gap:6px"><button class="btn sm" data-pppag="${esc(x.ci.card.id)}|${x.o.mes}|otro">Pagué el mínimo u otro monto</button><button class="btn sm" data-pppag="${esc(x.ci.card.id)}|${x.o.mes}|total">La pagué entera</button></span></div>`
     : `<div class="rowbar small" style="padding:7px 0;border-bottom:1px solid var(--line);align-items:center;flex-wrap:wrap;gap:6px">
         <span class="n">🧾 <b>${esc(x.f.nombre)}</b> · ${money(x.v)}</span><span>${pill(x)}</span>
-        <span><button class="btn sm" data-ppfac="${esc(x.m)}|${esc(x.f.nombre)}">Ya la pagué</button></span></div>`;
+        <span style="display:flex;gap:6px">${x.vence === null ? `<button class="btn sm" data-ppdia="${esc(x.f.nombre)}">📅 Poner día de vencimiento</button>` : ""}<button class="btn sm" data-ppfac="${esc(x.m)}|${esc(x.f.nombre)}">Ya la pagué</button></span></div>`;
   const filaPag = x => {
     if (x.tipo === "tarjeta") {
       const det = x.entera && x.pagEq >= x.tot - 1 ? "pagada entera" : `pagaste ${pagoTj(x) || "lo que figura"}${x.saldo > 1 ? ` · los ${money(x.saldo)} que quedan pasan al próximo resumen` : ""}`;
@@ -5587,6 +5587,12 @@ function bindPagosPeriodo(root) {
     S.data.facturasPag = S.data.facturasPag || {}; S.data.facturasPag[m] = S.data.facturasPag[m] || {};
     S.data.facturasPag[m][n] = { fecha: todayISO(), por: quien() };
     commit(`🧾 ${n}: pagada`);
+  });
+  root.querySelectorAll("[data-ppdia]").forEach(b => b.onclick = () => {
+    const n = b.dataset.ppdia, f = S.data.fijos.find(x => x.nombre === n); if (!f) return;
+    const v = prompt(`¿Qué día del mes vence ${n}? (1 a 31)`, ""); if (v === null) return;
+    const d = Math.round(+String(v).trim()); if (!(d >= 1 && d <= 31)) { toast("Poné un día entre 1 y 31"); return; }
+    f.dia = d; commit(`📅 ${n}: vence el ${d} de cada mes`);
   });
   root.querySelectorAll("[data-ppfacno]").forEach(b => b.onclick = () => {
     const i = b.dataset.ppfacno.indexOf("|"), m = b.dataset.ppfacno.slice(0, i), n = b.dataset.ppfacno.slice(i + 1);
