@@ -5426,101 +5426,99 @@ function bindRevision(root) {
 // ---------- Pagado y sin pagar del período en curso (tarjetas entre cierre y vencimiento + facturas del mes)
 // Regla: cualquier pago (el mínimo, un poco más o el total) cuenta como PAGADA. Sin pagar = sin ningún pago.
 function normTxt(s) { return String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\(.*?\)/g, " ").replace(/[^a-z0-9ª ]+/g, " ").replace(/\s+/g, " ").trim(); }
-function periodoTarjetas() {
-  const T = new Date(), t0 = Date.UTC(T.getFullYear(), T.getMonth(), T.getDate()), DAY = 864e5, TC = +S.data.config.tc || 0, out = [];
-  S.R.cards.forEach(ci => {
-    const cerr = ci.res.filter(o => o.cierre <= t0);
-    const tomar = [];
-    const ult = cerr[cerr.length - 1]; if (ult) tomar.push(ult);
-    // un resumen anterior que venció sin NINGÚN pago no se esconde aunque ya cerró el siguiente
-    const ant = cerr[cerr.length - 2];
-    if (ant && ant.vence < t0 && (ant.totUYU || 0) + (ant.totUSD || 0) * TC > 1 && !((ant.pagUYU || 0) > 0.005 || (ant.pagUSD || 0) > 0.005)) tomar.unshift(ant);
-    tomar.forEach(o => {
-      const tot = (o.totUYU || 0) + (o.totUSD || 0) * TC; if (tot <= 1) return;
-      const pagEq = (o.pagUYU || 0) + (o.pagUSD || 0) * TC, saldo = Math.max(0, o.saldoUYU) + Math.max(0, o.saldoUSD) * TC;
-      const pagada = (o.pagUYU || 0) > 0.005 || (o.pagUSD || 0) > 0.005 || saldo <= 1;
-      let fecha = null; try { const l = (S.data.pagosLog || []).find(p => String(p.tid) === String(ci.card.id) && p.mes === o.mes); if (l) fecha = l.fecha; } catch (e) { }
-      out.push({ tipo: "tarjeta", ci, o, tot, pagEq, saldo, pagada, entera: pagada && saldo <= 1, fecha, dv: Math.round((o.vence - t0) / DAY) });
-    });
-  });
+// Mes que se mira = mes en que VENCE (se paga). Una tarjeta que cierra en diciembre y vence en enero va en enero.
+const fechaDM = t => { const d = new Date(t); return String(d.getUTCDate()).padStart(2, "0") + "/" + String(d.getUTCMonth() + 1).padStart(2, "0"); };
+function periodoTarjetas(m) {
+  m = m || S.mes || todayKey();
+  const T = new Date(), t0 = Date.UTC(T.getFullYear(), T.getMonth(), T.getDate()), DAY = 864e5, TC = +S.data.config.tc || 0, hoyK = todayKey(), out = [];
+  S.R.cards.forEach(ci => ci.res.forEach(o => {
+    const tot = (o.totUYU || 0) + (o.totUSD || 0) * TC; if (tot <= 1) return;
+    const algo = (o.pagUYU || 0) > 0.005 || (o.pagUSD || 0) > 0.005, saldo = Math.max(0, o.saldoUYU) + Math.max(0, o.saldoUSD) * TC;
+    const pagada = algo || saldo <= 1;
+    // del mes elegido; y si es el mes actual, también las de meses anteriores que vencieron sin ningún pago
+    if (!(o.mesPago === m || (m === hoyK && o.mesPago < m && !pagada && o.vence < t0))) return;
+    let fecha = null; try { const l = (S.data.pagosLog || []).find(p => String(p.tid) === String(ci.card.id) && p.mes === o.mes); if (l) fecha = l.fecha; } catch (e) { }
+    out.push({ tipo: "tarjeta", ci, o, tot, pagEq: (o.pagUYU || 0) + (o.pagUSD || 0) * TC, saldo, pagada, entera: pagada && saldo <= 1, fecha, dv: Math.round((o.vence - t0) / DAY) });
+  }));
   return out;
 }
 function facturaPagadaMov(f, m) {
   const n = normTxt(f.nombre); if (n.length < 4) return null;
   return (S.data.movimientos || []).find(mv => (mv.tipo === "Gasto") && String(mv.fecha || "").slice(0, 7) === m && (() => { const d = normTxt(mv.descripcion); return d.length >= 4 && (d === n || d.includes(n) || n.includes(d)); })()) || null;
 }
-function periodoFacturas() {
-  const m = todayKey(), marc = ((S.data.facturasPag || {})[m]) || {}, out = [];
+function periodoFacturas(m) {
+  m = m || S.mes || todayKey();
+  const marc = ((S.data.facturasPag || {})[m]) || {}, [Y, M] = m.split("-").map(Number), ld = new Date(Date.UTC(Y, M, 0)).getUTCDate(), out = [];
+  const T = new Date(), t0 = Date.UTC(T.getFullYear(), T.getMonth(), T.getDate());
   S.data.fijos.forEach(f => {
     if (L.isCard(f.medio) || f.usaPresupuestoComida || f.descuentaNafta) return; // lo de tarjeta ya está en el resumen; comida y nafta son presupuestos
     let v = 0; try { v = uyuEq(f.moneda, E.fijoMonto(f, m, S.data, S.R.movs)); } catch (e) { }
     if (!(v > 0.5)) return;
     const mk = marc[f.nombre], mv = mk ? null : facturaPagadaMov(f, m);
-    out.push({ tipo: "factura", f, v, pagada: !!(mk || mv), manual: !!mk, fecha: mk ? mk.fecha : mv ? mv.fecha : null, por: mk ? mk.por : null, dia: +f.dia || null });
+    const vence = +f.dia ? Date.UTC(Y, M - 1, Math.min(+f.dia, ld)) : null;
+    out.push({ tipo: "factura", f, m, v, pagada: !!(mk || mv), manual: !!mk, fecha: mk ? mk.fecha : mv ? mv.fecha : null, por: mk ? mk.por : null, vence, dv: vence === null ? null : Math.round((vence - t0) / 864e5) });
   });
   return out;
 }
+function cuandoTxt(x) {
+  if (x.tipo === "tarjeta") return x.dv < 0 ? `venció ${fechaDM(x.o.vence)}` : x.dv === 0 ? `vence HOY ${fechaDM(x.o.vence)}` : `vence ${fechaDM(x.o.vence)}`;
+  if (x.vence === null) return `en ${E.mesLargo(x.m).split(" ")[0]} (sin día fijo)`;
+  return x.dv < 0 ? `venció ${fechaDM(x.vence)}` : x.dv === 0 ? `vence HOY ${fechaDM(x.vence)}` : `vence ${fechaDM(x.vence)}`;
+}
+const urgeX = x => x.dv !== null && x.dv !== undefined && x.dv <= 0;
+function listasPeriodo(m) {
+  const TJ = periodoTarjetas(m), FA = periodoFacturas(m), ord = x => x.tipo === "tarjeta" ? x.o.vence : (x.vence === null ? 9e15 : x.vence);
+  const pend = [...TJ, ...FA].filter(x => !x.pagada).sort((a, b) => ord(a) - ord(b));
+  const pag = [...TJ, ...FA].filter(x => x.pagada).sort((a, b) => ord(a) - ord(b));
+  return { TJ, FA, pend, pag, totPend: pend.reduce((s, x) => s + (x.tipo === "tarjeta" ? x.saldo : x.v), 0) };
+}
 function pagosPeriodoHTML() {
-  let TJ = [], FA = []; try { TJ = periodoTarjetas(); FA = periodoFacturas(); } catch (e) { return ""; }
-  if (!TJ.length && !FA.length) return "";
-  const hoyD = +todayISO().slice(8, 10);
-  const pend = [...TJ.filter(x => !x.pagada).sort((a, b) => a.o.vence - b.o.vence), ...FA.filter(x => !x.pagada).sort((a, b) => (a.dia || 99) - (b.dia || 99))];
-  const pag = [...TJ.filter(x => x.pagada), ...FA.filter(x => x.pagada)];
-  const totPend = pend.reduce((s, x) => s + (x.tipo === "tarjeta" ? x.saldo : x.v), 0);
+  const m = S.mes || todayKey(); let P; try { P = listasPeriodo(m); } catch (e) { return ""; }
+  const { pend, pag, totPend } = P; if (!pend.length && !pag.length) return "";
+  const mesN = E.mesLargo(m);
   const montoTj = x => `${money(x.o.totUYU || 0)}${x.o.totUSD ? ` + U$S ${fmt(x.o.totUSD, 2)}` : ""}`;
   const pagoTj = x => [x.o.pagUYU > 0.005 ? money(x.o.pagUYU) : "", x.o.pagUSD > 0.005 ? `U$S ${fmt(x.o.pagUSD, 2)}` : ""].filter(Boolean).join(" + ");
-  const filaPend = x => {
-    if (x.tipo === "tarjeta") {
-      const est = x.dv < 0 ? `<span class="pill red">Venció el ${fmtTs(x.o.vence)}</span>` : x.dv === 0 ? `<span class="pill red">Vence HOY</span>` : `<span class="pill amber">Vence el ${fmtTs(x.o.vence)}${x.dv <= 5 ? ` · en ${x.dv} día${x.dv === 1 ? "" : "s"}` : ""}</span>`;
-      return `<div class="rowbar small" style="padding:7px 0;border-bottom:1px solid var(--line);align-items:center;flex-wrap:wrap;gap:6px">
-        <span class="n">💳 <b>${esc(x.ci.card.nombre)}</b> · resumen ${montoTj(x)}<div class="tiny mut">Cerró el ${fmtTs(x.o.cierre)} · todavía no tiene ningún pago</div></span>
-        <span>${est}</span>
-        <span style="display:flex;gap:6px"><button class="btn sm" data-pppag="${esc(x.ci.card.id)}|${x.o.mes}|otro">Pagué el mínimo u otro monto</button><button class="btn sm" data-pppag="${esc(x.ci.card.id)}|${x.o.mes}|total">La pagué entera</button></span></div>`;
-    }
-    const venc = x.dia ? (x.dia < hoyD ? `<span class="pill red">Era el ${x.dia}</span>` : `<span class="pill amber">Vence el ${x.dia}</span>`) : `<span class="pill gray">Este mes</span>`;
-    return `<div class="rowbar small" style="padding:7px 0;border-bottom:1px solid var(--line);align-items:center;flex-wrap:wrap;gap:6px">
-      <span class="n">🧾 <b>${esc(x.f.nombre)}</b> · ${money(x.v)}</span><span>${venc}</span>
-      <span><button class="btn sm" data-ppfac="${esc(x.f.nombre)}">Ya la pagué</button></span></div>`;
-  };
+  const pill = x => `<span class="pill ${urgeX(x) ? "red" : x.dv !== null && x.dv <= 5 ? "amber" : "gray"}">${cuandoTxt(x)}</span>`;
+  const filaPend = x => x.tipo === "tarjeta"
+    ? `<div class="rowbar small" style="padding:7px 0;border-bottom:1px solid var(--line);align-items:center;flex-wrap:wrap;gap:6px">
+        <span class="n">💳 <b>${esc(x.ci.card.nombre)}</b> · resumen ${montoTj(x)}<div class="tiny mut">Cerró ${fechaDM(x.o.cierre)} · todavía no tiene ningún pago</div></span>
+        <span>${pill(x)}</span>
+        <span style="display:flex;gap:6px"><button class="btn sm" data-pppag="${esc(x.ci.card.id)}|${x.o.mes}|otro">Pagué el mínimo u otro monto</button><button class="btn sm" data-pppag="${esc(x.ci.card.id)}|${x.o.mes}|total">La pagué entera</button></span></div>`
+    : `<div class="rowbar small" style="padding:7px 0;border-bottom:1px solid var(--line);align-items:center;flex-wrap:wrap;gap:6px">
+        <span class="n">🧾 <b>${esc(x.f.nombre)}</b> · ${money(x.v)}</span><span>${pill(x)}</span>
+        <span><button class="btn sm" data-ppfac="${esc(x.m)}|${esc(x.f.nombre)}">Ya la pagué</button></span></div>`;
   const filaPag = x => {
     if (x.tipo === "tarjeta") {
       const det = x.entera && x.pagEq >= x.tot - 1 ? "pagada entera" : `pagaste ${pagoTj(x) || "lo que figura"}${x.saldo > 1 ? ` · los ${money(x.saldo)} que quedan pasan al próximo resumen` : ""}`;
-      const sig = x.ci.res.find(r => r.mes > x.o.mes);
       return `<div class="rowbar small" style="padding:6px 0;border-bottom:1px solid var(--line);align-items:center;gap:6px;flex-wrap:wrap">
-        <span class="n">💳 <b>${esc(x.ci.card.nombre)}</b> · resumen ${montoTj(x)}<div class="tiny mut">${det}${x.fecha ? ` · anotado el ${fmtDate(x.fecha)}` : ""}${sig ? ` · el próximo cierra el ${fmtTs(sig.cierre)}` : ""}</div></span>
+        <span class="n">💳 <b>${esc(x.ci.card.nombre)}</b> · resumen ${montoTj(x)}<div class="tiny mut">Vencía ${fechaDM(x.o.vence)} · ${det}${x.fecha ? ` · anotado el ${fmtDate(x.fecha)}` : ""}</div></span>
         <span class="pill green">✔ Pagada</span></div>`;
     }
     return `<div class="rowbar small" style="padding:6px 0;border-bottom:1px solid var(--line);align-items:center;gap:6px;flex-wrap:wrap">
       <span class="n">🧾 <b>${esc(x.f.nombre)}</b> · ${money(x.v)}<div class="tiny mut">${x.manual ? `marcada como pagada${x.por ? " por " + esc(x.por) : ""}${x.fecha ? " el " + fmtDate(x.fecha) : ""}` : `figura en tus gastos${x.fecha ? " del " + fmtDate(x.fecha) : ""}`}</div></span>
-      <span style="display:flex;gap:6px;align-items:center"><span class="pill green">✔ Pagada</span>${x.manual ? `<button class="btn sm" data-ppfacx="${esc(x.f.nombre)}" title="Desmarcar">↩︎</button>` : ""}</span></div>`;
+      <span style="display:flex;gap:6px;align-items:center"><span class="pill green">✔ Pagada</span>${x.manual ? `<button class="btn sm" data-ppfacx="${esc(x.m)}|${esc(x.f.nombre)}" title="Desmarcar">↩︎</button>` : ""}</span></div>`;
   };
   const resumen = pend.length
-    ? `<div class="msg ${pend.some(x => (x.tipo === "tarjeta" && x.dv <= 0) || (x.tipo === "factura" && x.dia && x.dia < hoyD)) ? "rojo" : "naranja"}" style="margin:6px 0 10px"><span class="e">⏰</span><span>Te ${pend.length === 1 ? "queda 1 sin ningún pago" : `quedan ${pend.length} sin ningún pago`}: <b>${money(totPend)}</b> en total. Con pagar el mínimo de una tarjeta ya pasa a pagada.</span></div>`
-    : `<div class="msg verde" style="margin:6px 0 10px"><span class="e">🟢</span><span>Todo lo de este período tiene un pago. Las tarjetas vuelven a aparecer cuando cierre el próximo resumen.</span></div>`;
+    ? `<div class="msg ${pend.some(urgeX) ? "rojo" : "naranja"}" style="margin:6px 0 10px"><span class="e">⏰</span><span>De lo que vence en ${mesN}, ${pend.length === 1 ? "queda 1 sin ningún pago" : `quedan ${pend.length} sin ningún pago`}: <b>${money(totPend)}</b>. Con pagar el mínimo de una tarjeta ya pasa a pagada.</span></div>`
+    : `<div class="msg verde" style="margin:6px 0 10px"><span class="e">🟢</span><span>Todo lo que vence en ${mesN} tiene un pago.</span></div>`;
   const quien = pend.length && adultos().length > 1 ? `<div class="small" style="margin-bottom:4px">Pagó: <select id="ppQuien">${adultos().map(n => `<option${n === yo() ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></div>` : "";
-  return `<div class="card" style="margin-bottom:18px;border:2px solid ${pend.length ? "#FCD34D" : "#86EFAC"}"><h3>✅ Pagado y ❌ sin pagar <span class="hint">tarjetas entre el cierre y el vencimiento · facturas de ${E.mesLargo(todayKey())}</span></h3>
+  const pT = pend.filter(x => x.tipo === "tarjeta"), pF = pend.filter(x => x.tipo === "factura");
+  return `<div class="card" style="margin-bottom:18px;border:2px solid ${pend.length ? "#FCD34D" : "#86EFAC"}"><h3>✅ Pagado y ❌ sin pagar <span class="hint">lo que vence en ${mesN}</span></h3>
     ${resumen}
-    ${pend.length ? `<div class="small" style="font-weight:700;margin-top:4px">❌ Sin pagar (${pend.length})</div>${quien}${pend.filter(x => x.tipo === "tarjeta").length ? `<div class="tiny mut" style="margin-top:6px">TARJETAS</div>` + pend.filter(x => x.tipo === "tarjeta").map(filaPend).join("") : ""}${pend.filter(x => x.tipo === "factura").length ? `<div class="tiny mut" style="margin-top:10px">FACTURAS DE ${E.mesLargo(todayKey()).toUpperCase()} · si ya la pagaste, tocá «Ya la pagué»</div>` + pend.filter(x => x.tipo === "factura").map(filaPend).join("") : ""}` : ""}
+    ${pend.length ? `<div class="small" style="font-weight:700;margin-top:4px">❌ Sin pagar (${pend.length})</div>${quien}${pT.length ? `<div class="tiny mut" style="margin-top:6px">TARJETAS</div>` + pT.map(filaPend).join("") : ""}${pF.length ? `<div class="tiny mut" style="margin-top:10px">FACTURAS · si ya la pagaste, tocá «Ya la pagué»</div>` + pF.map(filaPend).join("") : ""}` : ""}
     ${pag.length ? `<details ${pend.length ? "" : "open"} style="margin-top:10px"><summary class="small" style="font-weight:700;cursor:pointer">✅ Pagado (${pag.length})</summary>${pag.map(filaPag).join("")}</details>` : ""}
-    <div class="tiny mut" style="margin-top:8px">Pagar el mínimo, un poco más o el total cuenta como pagada. Lo que quede de una tarjeta pasa al resumen siguiente, que aparece acá cuando cierra.</div></div>`;
+    <div class="tiny mut" style="margin-top:8px">Cada tarjeta va en el mes en que vence, aunque cierre el mes anterior. Pagar el mínimo, un poco más o el total cuenta como pagada. Para ver otro mes, cambialo arriba.</div></div>`;
 }
 // versión compacta para el Panel: primero lo sin pagar, después lo pagado; al tocar va al Asesor
 function pagosPanelHTML() {
-  let TJ = [], FA = []; try { TJ = periodoTarjetas(); FA = periodoFacturas(); } catch (e) { return ""; }
-  if (!TJ.length && !FA.length) return "";
-  const hoyD = +todayISO().slice(8, 10);
-  const pend = [...TJ.filter(x => !x.pagada).sort((a, b) => a.o.vence - b.o.vence), ...FA.filter(x => !x.pagada).sort((a, b) => (a.dia || 99) - (b.dia || 99))];
-  const pag = [...TJ.filter(x => x.pagada), ...FA.filter(x => x.pagada)];
-  const totPend = pend.reduce((s, x) => s + (x.tipo === "tarjeta" ? x.saldo : x.v), 0);
-  const urg = x => x.tipo === "tarjeta" ? x.dv <= 0 : !!(x.dia && x.dia < hoyD);
+  const m = S.mes || todayKey(); let P; try { P = listasPeriodo(m); } catch (e) { return ""; }
+  const { pend, pag, totPend } = P; if (!pend.length && !pag.length) return "";
   const nom = x => x.tipo === "tarjeta" ? x.ci.card.nombre : x.f.nombre;
-  const cuando = x => x.tipo === "tarjeta" ? (x.dv < 0 ? `venció ${fmtTs(x.o.vence)}` : x.dv === 0 ? "vence HOY" : `vence ${fmtTs(x.o.vence)}`) : (x.dia ? (x.dia < hoyD ? `era el ${x.dia}` : `vence el ${x.dia}`) : "este mes");
   const monto = x => x.tipo === "tarjeta" ? `${money(x.o.totUYU || 0)}${x.o.totUSD ? ` + U$S ${fmt(x.o.totUSD, 2)}` : ""}` : money(x.v);
-  const MAX = 6, ver = pend.slice(0, MAX);
-  const fila = x => `<div class="rowbar small" style="padding:5px 0;border-bottom:1px solid var(--line);gap:6px"><span class="n">${x.tipo === "tarjeta" ? "💳" : "🧾"} <b>${esc(nom(x))}</b> <span class="tiny mut">· ${cuando(x)}</span></span><span class="v" style="white-space:nowrap${urg(x) ? ";color:#DC2626" : ""}">${monto(x)}</span></div>`;
-  const nPagTj = TJ.filter(x => x.pagada).length;
-  return `<div class="card" data-go="asesor" role="button" tabindex="0" style="margin-bottom:16px;cursor:pointer;border:2px solid ${pend.length ? (pend.some(urg) ? "#FCA5A5" : "#FCD34D") : "#86EFAC"}">
-    <h3 style="margin-bottom:6px">${pend.length ? `❌ Sin pagar: ${pend.length}` : "✅ Todo pagado"} <span class="hint">${pend.length ? money(totPend) : "este período"}</span></h3>
+  const MAX = 6, ver = pend.slice(0, MAX), mesN = E.mesLargo(m);
+  const fila = x => `<div class="rowbar small" style="padding:5px 0;border-bottom:1px solid var(--line);gap:6px"><span class="n">${x.tipo === "tarjeta" ? "💳" : "🧾"} <b>${esc(nom(x))}</b> <span class="tiny" style="color:${urgeX(x) ? "#DC2626" : "var(--mut,#64748B)"}">· ${cuandoTxt(x)}</span></span><span class="v" style="white-space:nowrap${urgeX(x) ? ";color:#DC2626" : ""}">${monto(x)}</span></div>`;
+  return `<div class="card" data-go="asesor" role="button" tabindex="0" style="margin-bottom:16px;cursor:pointer;border:2px solid ${pend.length ? (pend.some(urgeX) ? "#FCA5A5" : "#FCD34D") : "#86EFAC"}">
+    <h3 style="margin-bottom:6px">${pend.length ? `❌ Sin pagar en ${mesN}: ${pend.length}` : `✅ Todo pagado en ${mesN}`} <span class="hint">${pend.length ? money(totPend) : ""}</span></h3>
     ${ver.map(fila).join("")}
     ${pend.length > MAX ? `<div class="tiny mut" style="margin-top:4px">y ${pend.length - MAX} más</div>` : ""}
     ${pag.length ? `<div class="small" style="margin-top:8px">✅ <b>Pagadas (${pag.length}):</b> ${pag.map(x => esc(nom(x))).join(", ")}</div>` : ""}
@@ -5544,13 +5542,14 @@ function bindPagosPeriodo(root) {
     commit(`💳 ${t.nombre}: pago anotado, figura pagada`);
   });
   root.querySelectorAll("[data-ppfac]").forEach(b => b.onclick = () => {
-    const m = todayKey(); S.data.facturasPag = S.data.facturasPag || {}; S.data.facturasPag[m] = S.data.facturasPag[m] || {};
-    S.data.facturasPag[m][b.dataset.ppfac] = { fecha: todayISO(), por: quien() };
-    commit(`🧾 ${b.dataset.ppfac}: pagada`);
+    const i = b.dataset.ppfac.indexOf("|"), m = b.dataset.ppfac.slice(0, i), n = b.dataset.ppfac.slice(i + 1);
+    S.data.facturasPag = S.data.facturasPag || {}; S.data.facturasPag[m] = S.data.facturasPag[m] || {};
+    S.data.facturasPag[m][n] = { fecha: todayISO(), por: quien() };
+    commit(`🧾 ${n}: pagada`);
   });
   root.querySelectorAll("[data-ppfacx]").forEach(b => b.onclick = () => {
-    const m = todayKey(), o = (S.data.facturasPag || {})[m]; if (o) delete o[b.dataset.ppfacx];
-    commit(`🧾 ${b.dataset.ppfacx}: vuelve a sin pagar`);
+    const i = b.dataset.ppfacx.indexOf("|"), m = b.dataset.ppfacx.slice(0, i), n = b.dataset.ppfacx.slice(i + 1), o = (S.data.facturasPag || {})[m]; if (o) delete o[n];
+    commit(`🧾 ${n}: vuelve a sin pagar`);
   });
 }
 // ---------- Asesor que aprende: plan realista, registro de pagos (quién y qué convenía), avisos proactivos
@@ -6011,7 +6010,7 @@ function contextoJoven() {
 
 // ===================== ARRANQUE Y NAVEGACIÓN =====================
 const VIEWS = {
-  panel: [() => { tickProgreso(); let h = vPanel(); { const g = h.indexOf('<div class="grid g4">'); const pp = typeof pagosPanelHTML === "function" && S.mes === todayKey() ? pagosPanelHTML() : ""; if (g > 0 && pp) h = h.slice(0, g) + pp + h.slice(g); } const j = h.indexOf('<div id="pushNudge">'); if (j > 0) h = h.slice(0, j) + avisosAsesorHTML() + consejosPagoHTML() + revisionMesHTML() + hoyGastarHTML() + (typeof planCierreHTML === "function" ? planCierreHTML() : "") + h.slice(j); const i = h.indexOf('<div class="grid g21"'); S._logroNuevo = null; return i > 0 ? h.slice(0, i) + ultimosPanelHTML() + h.slice(i) : h + ultimosPanelHTML(); }, (r) => { bindExtra(r); bindRevision(r); bindAsesor2(r); bindMetas(r); bindRitmo(r); bindAlcanciaPanel(r); if (typeof bindHoyLista === "function") bindHoyLista(r); }], gastos: [vGastos, bindGastos], cargar: [vCargar, (r) => { bindCargar(r); bindCostumbres(r); }], asesor: [() => { let h = vAsesor(); const i = h.indexOf('<div class="grid g4"'); const pp = typeof pagosPeriodoHTML === "function" ? pagosPeriodoHTML() : ""; h = i > 0 ? h.slice(0, i) + pp + h.slice(i) : pp + h; return h + saludHTML() + suscripcionesHTML() + interesesHTML(); }, (r) => { bindAsesor(r); bindSuscripciones(r); if (typeof bindPagosPeriodo === "function") bindPagosPeriodo(r); }], rescate: [() => vRescate() + `<div class="card" style="margin-top:16px"><h3>🧮 ¿Y las deudas?</h3><div class="small">Qué pagar primero, cuándo quedan libres y si conviene un préstamo para ordenar todo: <a href="#" data-go="deudas"><b>Plan de deudas →</b></a></div></div>`, bindRescate], deudas: [vDeudas, bindDeudas], calendario: [() => vCalendario() + debitosHTML(), bindCalendario], wrapped: [vWrapped, bindWrapped], tarjetas: [() => vTarjetas() + (typeof parcialHTML === "function" ? parcialHTML() : ""), (r) => { bindTarjetas(r); typeof bindParcial === "function" && bindParcial(r); }], provisiones: [vProvisiones, bindProvisiones], viaje: [vViaje, bindViaje], gestiones: [vGestiones, bindGestiones], progreso: [vProgreso, bindProgreso], mesada: [() => vMesada() + (typeof jovenParentHTML === "function" ? jovenParentHTML() : ""), (r) => { bindMesada(r); if (typeof bindJovenParent === "function") bindJovenParent(r); }], plata: [vPlata, bindPlata], super: [vSuper, bindSuper], surtido: [vSurtido, bindSurtido], diario: [vDiario, bindDiario], docs: [vDocs, bindDocs], proyeccion: [vProyeccion],
+  panel: [() => { tickProgreso(); let h = vPanel(); { const g = h.indexOf('<div class="grid g4">'); const pp = typeof pagosPanelHTML === "function" ? pagosPanelHTML() : ""; if (g > 0 && pp) h = h.slice(0, g) + pp + h.slice(g); } const j = h.indexOf('<div id="pushNudge">'); if (j > 0) h = h.slice(0, j) + avisosAsesorHTML() + consejosPagoHTML() + revisionMesHTML() + hoyGastarHTML() + (typeof planCierreHTML === "function" ? planCierreHTML() : "") + h.slice(j); const i = h.indexOf('<div class="grid g21"'); S._logroNuevo = null; return i > 0 ? h.slice(0, i) + ultimosPanelHTML() + h.slice(i) : h + ultimosPanelHTML(); }, (r) => { bindExtra(r); bindRevision(r); bindAsesor2(r); bindMetas(r); bindRitmo(r); bindAlcanciaPanel(r); if (typeof bindHoyLista === "function") bindHoyLista(r); }], gastos: [vGastos, bindGastos], cargar: [vCargar, (r) => { bindCargar(r); bindCostumbres(r); }], asesor: [() => { let h = vAsesor(); const i = h.indexOf('<div class="grid g4"'); const pp = typeof pagosPeriodoHTML === "function" ? pagosPeriodoHTML() : ""; h = i > 0 ? h.slice(0, i) + pp + h.slice(i) : pp + h; return h + saludHTML() + suscripcionesHTML() + interesesHTML(); }, (r) => { bindAsesor(r); bindSuscripciones(r); if (typeof bindPagosPeriodo === "function") bindPagosPeriodo(r); }], rescate: [() => vRescate() + `<div class="card" style="margin-top:16px"><h3>🧮 ¿Y las deudas?</h3><div class="small">Qué pagar primero, cuándo quedan libres y si conviene un préstamo para ordenar todo: <a href="#" data-go="deudas"><b>Plan de deudas →</b></a></div></div>`, bindRescate], deudas: [vDeudas, bindDeudas], calendario: [() => vCalendario() + debitosHTML(), bindCalendario], wrapped: [vWrapped, bindWrapped], tarjetas: [() => vTarjetas() + (typeof parcialHTML === "function" ? parcialHTML() : ""), (r) => { bindTarjetas(r); typeof bindParcial === "function" && bindParcial(r); }], provisiones: [vProvisiones, bindProvisiones], viaje: [vViaje, bindViaje], gestiones: [vGestiones, bindGestiones], progreso: [vProgreso, bindProgreso], mesada: [() => vMesada() + (typeof jovenParentHTML === "function" ? jovenParentHTML() : ""), (r) => { bindMesada(r); if (typeof bindJovenParent === "function") bindJovenParent(r); }], plata: [vPlata, bindPlata], super: [vSuper, bindSuper], surtido: [vSurtido, bindSurtido], diario: [vDiario, bindDiario], docs: [vDocs, bindDocs], proyeccion: [vProyeccion],
   fijos: [() => vFijos() + segurosHTML(), (r) => { bindFijos(r); bindSeguros(r); }], ingresos: [() => vIngresos() + irpfHTML(), (r) => { bindIngresos(r); bindIRPF(r); }], prestamos: [vPrestamos, bindPrestamos], ahorro: [vAhorro, (r) => { bindAhorro(r); bindMetas(r); }],
   pendientes: [vPendientes, bindPendientes], config: [() => vConfig() + topesConfigHTML(), (r) => { bindConfig(r); bindTopesConfig(r); if (typeof renderAvisosCfg === "function" && S.user) renderAvisosCfg(); }], permitir: [() => { const h = vPermitir(), sg = typeof sugerenciaTarjetaHTML === "function" ? sugerenciaTarjetaHTML() : ""; if (!sg) return h; const i = h.indexOf('<div class="card" style="margin-top:16px"><h3>🔢'); return i > 0 ? h.slice(0, i) + sg + h.slice(i) : h + sg; }, (r) => { bindPermitir(r); const a = $("#simUsarMejor"); a && (a.onclick = (e) => { e.preventDefault(); SIM.medio = a.dataset.t; render(); }); }], cazador: [() => vCazador() + uteHTML() + planesHTML(), (r) => { bindCazador(r); bindUTE(r); bindPlanes(r); }], informes: [() => { const h = vInformes(); const i = h.indexOf('<div class="grid"'); return i > 0 ? h.slice(0, i) + hormigaHTML() + mapaCalorHTML() + h.slice(i) : h + hormigaHTML() + mapaCalorHTML(); }, bindInformes], beneficios: [vBeneficios, bindBeneficios]
 };
