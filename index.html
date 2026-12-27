@@ -5459,8 +5459,16 @@ function periodoTarjetas(m) {
   return out;
 }
 function facturaPagadaMov(f, m) {
-  const n = normTxt(f.nombre); if (n.length < 4) return null;
-  return (S.data.movimientos || []).find(mv => (mv.tipo === "Gasto") && String(mv.fecha || "").slice(0, 7) === m && (() => { const d = normTxt(mv.descripcion); return d.length >= 4 && (d === n || d.includes(n) || n.includes(d)); })()) || null;
+  // Nombres cortos (UTE, OSE, IMM) también cuentan: se comparan por palabra entera, no por largo.
+  const n = normTxt(f.nombre); if (n.length < 3) return null;
+  const pal = t => " " + t + " ";
+  return (S.data.movimientos || []).find(mv => (mv.tipo === "Gasto") && String(mv.fecha || "").slice(0, 7) === m && (() => { const d = normTxt(mv.descripcion); if (d.length < 3) return false; return d === n || pal(d).includes(pal(n)) || (d.length >= 4 && pal(n).includes(pal(d))) || (n.length >= 4 && d.length >= 4 && (d.includes(n) || n.includes(d))); })()) || null;
+}
+// Factura que le pasaste al asesor para ese mes (guarda el monto real del mes o la fecha de la factura): cuenta como pagada.
+function facturaPasadaAsesor(f, m) {
+  if (f.porMes && f.porMes[m] != null && (f.desde || "") <= m) return { fecha: null };
+  if (f.origen === "factura" && String(f.facturaFecha || "").slice(0, 7) === m) return { fecha: f.facturaFecha };
+  return null;
 }
 function periodoFacturas(m) {
   m = m || S.mes || todayKey();
@@ -5470,9 +5478,10 @@ function periodoFacturas(m) {
     if (L.isCard(f.medio) || f.usaPresupuestoComida || f.descuentaNafta) return; // lo de tarjeta ya está en el resumen; comida y nafta son presupuestos
     let v = 0; try { v = uyuEq(f.moneda, E.fijoMonto(f, m, S.data, S.R.movs)); } catch (e) { }
     if (!(v > 0.5)) return;
-    const mk = marc[f.nombre], mv = mk ? null : facturaPagadaMov(f, m);
+    const mk0 = marc[f.nombre], noPag = !!(mk0 && mk0.pendiente), mk = noPag ? null : mk0;
+    const mv = mk || noPag ? null : facturaPagadaMov(f, m), fa = mk || mv || noPag ? null : facturaPasadaAsesor(f, m);
     const vence = +f.dia ? Date.UTC(Y, M - 1, Math.min(+f.dia, ld)) : null;
-    out.push({ tipo: "factura", f, m, v, pagada: !!(mk || mv), manual: !!mk, fecha: mk ? mk.fecha : mv ? mv.fecha : null, por: mk ? mk.por : null, vence, dv: vence === null ? null : Math.round((vence - t0) / 864e5) });
+    out.push({ tipo: "factura", f, m, v, pagada: !!(mk || mv || fa), manual: !!mk, porFactura: !!fa, fecha: mk ? mk.fecha : mv ? mv.fecha : fa ? fa.fecha : null, por: mk ? mk.por : null, vence, dv: vence === null ? null : Math.round((vence - t0) / 864e5) });
   });
   return out;
 }
@@ -5511,8 +5520,8 @@ function pagosPeriodoHTML() {
         <span class="pill green">✔ Pagada</span></div>`;
     }
     return `<div class="rowbar small" style="padding:6px 0;border-bottom:1px solid var(--line);align-items:center;gap:6px;flex-wrap:wrap">
-      <span class="n">🧾 <b>${esc(x.f.nombre)}</b> · ${money(x.v)}<div class="tiny mut">${x.manual ? `marcada como pagada${x.por ? " por " + esc(x.por) : ""}${x.fecha ? " el " + fmtDate(x.fecha) : ""}` : `figura en tus gastos${x.fecha ? " del " + fmtDate(x.fecha) : ""}`}</div></span>
-      <span style="display:flex;gap:6px;align-items:center"><span class="pill green">✔ Pagada</span>${x.manual ? `<button class="btn sm" data-ppfacx="${esc(x.m)}|${esc(x.f.nombre)}" title="Desmarcar">↩︎</button>` : ""}</span></div>`;
+      <span class="n">🧾 <b>${esc(x.f.nombre)}</b> · ${money(x.v)}<div class="tiny mut">${x.manual ? `marcada como pagada${x.por ? " por " + esc(x.por) : ""}${x.fecha ? " el " + fmtDate(x.fecha) : ""}` : x.porFactura ? `le pasaste la factura al asesor${x.fecha ? " el " + fmtDate(x.fecha) : ""}` : `figura en tus gastos${x.fecha ? " del " + fmtDate(x.fecha) : ""}`}</div></span>
+      <span style="display:flex;gap:6px;align-items:center"><span class="pill green">✔ Pagada</span>${x.manual ? `<button class="btn sm" data-ppfacx="${esc(x.m)}|${esc(x.f.nombre)}" title="Desmarcar">↩︎</button>` : x.porFactura ? `<button class="btn sm" data-ppfacno="${esc(x.m)}|${esc(x.f.nombre)}">Todavía no la pagué</button>` : ""}</span></div>`;
   };
   const resumen = pend.length
     ? `<div class="msg ${pend.some(urgeX) ? "rojo" : "naranja"}" style="margin:6px 0 10px"><span class="e">⏰</span><span>De lo que vence en ${mesN}, ${pend.length === 1 ? "queda 1 sin ningún pago" : `quedan ${pend.length} sin ningún pago`}: <b>${money(totPend)}</b>. Con pagar el mínimo de una tarjeta ya pasa a pagada.</span></div>`
@@ -5567,6 +5576,12 @@ function bindPagosPeriodo(root) {
     S.data.facturasPag = S.data.facturasPag || {}; S.data.facturasPag[m] = S.data.facturasPag[m] || {};
     S.data.facturasPag[m][n] = { fecha: todayISO(), por: quien() };
     commit(`🧾 ${n}: pagada`);
+  });
+  root.querySelectorAll("[data-ppfacno]").forEach(b => b.onclick = () => {
+    const i = b.dataset.ppfacno.indexOf("|"), m = b.dataset.ppfacno.slice(0, i), n = b.dataset.ppfacno.slice(i + 1);
+    S.data.facturasPag = S.data.facturasPag || {}; S.data.facturasPag[m] = S.data.facturasPag[m] || {};
+    S.data.facturasPag[m][n] = { pendiente: true, fecha: todayISO(), por: quien() };
+    commit(`🧾 ${n}: vuelve a sin pagar`);
   });
   root.querySelectorAll("[data-ppfacx]").forEach(b => b.onclick = () => {
     const i = b.dataset.ppfacx.indexOf("|"), m = b.dataset.ppfacx.slice(0, i), n = b.dataset.ppfacx.slice(i + 1), o = (S.data.facturasPag || {})[m]; if (o) delete o[n];
