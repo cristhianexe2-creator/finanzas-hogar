@@ -5531,15 +5531,20 @@ function pagosPanelHTML() {
   const { pend, pag, totPend } = P; if (!pend.length && !pag.length) return "";
   const nom = x => x.tipo === "tarjeta" ? x.ci.card.nombre : x.f.nombre;
   const monto = x => x.tipo === "tarjeta" ? `${money(x.o.totUYU || 0)}${x.o.totUSD ? ` + U$S ${fmt(x.o.totUSD, 2)}` : ""}` : money(x.v);
-  const MAX = 6, ver = pend.slice(0, MAX), mesN = E.mesLargo(m);
+  const mesN = E.mesLargo(m), urge = pend.some(urgeX);
   const fila = x => `<div class="rowbar small" style="padding:5px 0;border-bottom:1px solid var(--line);gap:6px"><span class="n">${x.tipo === "tarjeta" ? "💳" : "🧾"} <b>${esc(nom(x))}</b> <span class="tiny" style="color:${urgeX(x) ? "#DC2626" : "var(--mut,#64748B)"}">· ${cuandoTxt(x)}</span></span><span class="v" style="white-space:nowrap${urgeX(x) ? ";color:#DC2626" : ""}">${monto(x)}</span></div>`;
-  return `<div class="card" data-go="asesor" role="button" tabindex="0" style="margin-bottom:16px;cursor:pointer;border:2px solid ${pend.length ? (pend.some(urgeX) ? "#FCA5A5" : "#FCD34D") : "#86EFAC"}">
-    <h3 style="margin-bottom:6px">${pend.length ? `❌ Sin pagar en ${mesN}: ${pend.length}` : `✅ Todo pagado en ${mesN}`} <span class="hint">${pend.length ? money(totPend) : ""}</span></h3>
-    ${ver.map(fila).join("")}
-    ${pend.length > MAX ? `<div class="tiny mut" style="margin-top:4px">y ${pend.length - MAX} más</div>` : ""}
-    ${pag.length ? `<div class="small" style="margin-top:8px">✅ <b>Pagadas (${pag.length}):</b> ${pag.map(x => esc(nom(x))).join(", ")}</div>` : ""}
-    <div class="tiny" style="margin-top:8px;color:var(--pri,#2563EB);font-weight:700">Tocá para ver el detalle y marcar lo que pagaste →</div>
-  </div>`;
+  const borde = pend.length ? (urge ? "#FCA5A5" : "#FCD34D") : "#86EFAC";
+  return `<details id="ppPanel" ${S.ppOpen ? "open" : ""} ontoggle="S.ppOpen=this.open" style="margin-bottom:12px;border:1.5px solid ${borde};border-radius:12px;background:var(--card,#fff)">
+    <summary style="list-style:none;cursor:pointer;padding:8px 12px;display:flex;align-items:center;gap:10px;font-size:14px;font-weight:700">
+      <span>${pend.length ? `❌ ${pend.length} sin pagar` : "✅ Todo pagado"}</span><span style="color:var(--mut,#64748B);font-weight:400">·</span><span>✅ ${pag.length} pagadas</span>
+      <span style="margin-left:auto;font-weight:400;font-size:12px;color:var(--mut,#64748B)">${mesN} ▾</span>
+    </summary>
+    <div style="padding:0 12px 10px">
+      ${pend.length ? `<div class="tiny mut" style="margin-bottom:2px">Sin pagar · ${money(totPend)}</div>${pend.map(fila).join("")}` : ""}
+      ${pag.length ? `<div class="small" style="margin-top:8px">✅ <b>Pagadas:</b> ${pag.map(x => esc(nom(x))).join(", ")}</div>` : ""}
+      <a href="#" data-go="asesor" class="tiny" style="display:block;margin-top:8px;color:var(--pri,#2563EB);font-weight:700">Marcar lo que pagaste en el Asesor →</a>
+    </div>
+  </details>`;
 }
 function bindPagosPeriodo(root) {
   const quien = () => { const q = root.querySelector("#ppQuien"); return q ? q.value : yo(); };
