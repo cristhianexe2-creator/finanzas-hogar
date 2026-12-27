@@ -1825,6 +1825,7 @@ const CHIPS = {
   proyeccion: ["¿Cuál es el peor mes y por qué?"], prestamos: ["¿Qué préstamo me conviene cancelar primero?"]
 };
 function actSummary(a) {
+  if (a.tipo === "pago_fijo") { const f = fijoPorNombre(a.nombre || ""); return `✅ <b>${esc(f ? f.nombre : a.nombre || "?")}</b> · pagado en ${E.mesLargo(a.mes || todayKey())}${+a.monto > 0 ? " · $ " + fmt(+a.monto, 0) : ""}${f ? "" : ' <span class="pill red">no lo encuentro en Gastos fijos</span>'}`; }
   if (typeof desc9 === "function") { const r9 = desc9(a); if (r9) return r9; }
   if (typeof desc11 === "function") { const r11 = desc11(a); if (r11) return r11; }
   if (typeof desc12 === "function") { const r12 = desc12(a); if (r12) return r12; }
@@ -1971,7 +1972,9 @@ async function runChat(um, q, files) {
       j = parseJSON(raw2) || { respuesta: raw2, acciones: [] };
     }
     const acciones = (Array.isArray(j.acciones) ? j.acciones : []).filter(a => a && a.tipo).map(a => { a._dup = isDup(a); a._sel = !a._dup; return a; });
+    let pf = 0; acciones.forEach(a => { if (a.tipo === "pago_fijo") { if (aplicarAccion(a)) { a._hecho = true; pf++; } else a._desc = true; } });
     ponerRespuesta({ role: "model", text: String(j.respuesta || "").trim() || (acciones.length ? "Esto es lo que voy a cargar:" : "(sin respuesta)"), acciones, grafico: j.grafico && typeof j.grafico === "object" ? j.grafico : null });
+    if (pf) { try { commit(`✅ ${pf === 1 ? "Quedó como pagada" : "Quedaron " + pf + " como pagadas"}`); } catch (e) { console.warn(e); } }
   } catch (e) { ponerRespuesta({ role: "model", text: "⚠️ " + e.message }); }
   S.chatBusy = false;
   const nx = (S.chatQ || []).shift(); if (nx) return runChat(nx.um, nx.q, nx.files);
@@ -1988,6 +1991,13 @@ const ACT_F = {
 function editAccion(a) { modal("Revisar antes de cargar", ACT_F[a.tipo](), a, (v) => { Object.assign(a, v); a._okMedio = true; a._okCuotas = true; a._dup = isDup(a); renderChat(); }); }
 function aplicarAccion(a) {
   const d = S.data;
+  if (a.tipo === "pago_fijo") {
+    const f = fijoPorNombre(a.nombre || ""); if (!f) return false;
+    const m = /^\d{4}-\d{2}$/.test(a.mes || "") ? a.mes : todayKey();
+    d.facturasPag = d.facturasPag || {}; d.facturasPag[m] = d.facturasPag[m] || {};
+    d.facturasPag[m][f.nombre] = { fecha: /^\d{4}-\d{2}-\d{2}$/.test(a.fecha || "") ? a.fecha : todayISO(), por: S.user ? S.user.nombre : d.config.personas[0], via: "asesor", ...(+a.monto > 0 ? { monto: +a.monto } : {}) };
+    return true;
+  }
   if (typeof aplicar9 === "function") { const r9 = aplicar9(a); if (r9 !== undefined) return r9; }
   if (typeof aplicar11 === "function") { const r11 = aplicar11(a); if (r11 !== undefined) return r11; }
   if (typeof aplicar12 === "function") { const r12 = aplicar12(a); if (r12 !== undefined) return r12; }
@@ -3845,6 +3855,7 @@ function contexto9() {
   return `## Gastos que se vienen (no mensuales)\n${P || "-"}\n\n## Viaje\n${viajeTexto()}\n\n## Gestiones (bajas, reclamos, trámites)\n${gestionesTexto()}`;
 }
 const REGLAS9 = `PDF O FOTO DEL BANCO: si mandan un detalle de tarjeta o estado de cuenta, compará con "Tarjetas" del contexto: decí qué cambió (pagos que no estaban, saldo que falta pagar, VENCIMIENTO HOY o vencido = alerta en negrita), y proponé {"tipo":"estado_tarjeta","tarjeta":"nombre exacto","resumen":"YYYY-MM (mes del cierre)","pagadoUYU":0,"pagadoUSD":0,"totalUYU":0,"totalUSD":0}. Cargos nuevos (comisiones, seguros, cuotas) → compra_tarjeta. Si ves algo que confirma o contradice una de las "Gestiones", decilo y proponé {"tipo":"gestion_estado","titulo":"","estado":"Cumplido|No cumplido"}.
+PAGO DE GASTO FIJO O FACTURA: SIEMPRE que digan que pagaron algo de "Gastos fijos" (colegio, dentista, UTE, OSE, Antel, Intendencia, celulares, alquiler, cuota, etc.) o que te pasan una factura o comprobante de algo que ya pagaron, proponé {"tipo":"pago_fijo","nombre":"nombre EXACTO del gasto fijo","mes":"YYYY-MM (mes que se pagó; si no lo dicen, el actual)","monto":0,"fecha":"YYYY-MM-DD"} (uno por cada gasto). La app lo marca como pagado sola, sin botón: en "respuesta" decí que ya quedó como pagado. No lo cargues además como "movimiento" (sería contarlo dos veces). Si es una factura que todavía no pagaron, NO uses pago_fijo.
 FACTURAS (UTE, OSE, Antel, etc.): proponé {"tipo":"factura_servicio","nombre":"nombre del gasto fijo","monto":0,"vence":"YYYY-MM-DD"} y si trae multa o recargo por mora, decilo. Si el monto es distinto al guardado, aclará si lo guardado era un ESTIMADO o el real de una factura anterior, y la diferencia.
 PAGO PARCIAL: si dicen que pagaron solo una parte o el mínimo de una tarjeta, proponé {"tipo":"pago_parcial","tarjeta":"","resumen":"YYYY-MM","pagado":0,"fechaPago":"YYYY-MM-DD o vacío"} (pagado = total pagado de ese resumen en pesos). Recordá que pagar menos del mínimo deja la tarjeta en mora.
 GESTIONES: si cuentan que pidieron una baja, un reclamo o un trámite, proponé {"tipo":"gestion","titulo":"","empresa":"","numero":"","verificar":"qué revisar para confirmar","cuando":"YYYY-MM-DD"}.
@@ -5481,7 +5492,7 @@ function periodoFacturas(m) {
     const mk0 = marc[f.nombre], noPag = !!(mk0 && mk0.pendiente), mk = noPag ? null : mk0;
     const mv = mk || noPag ? null : facturaPagadaMov(f, m), fa = mk || mv || noPag ? null : facturaPasadaAsesor(f, m);
     const vence = +f.dia ? Date.UTC(Y, M - 1, Math.min(+f.dia, ld)) : null;
-    out.push({ tipo: "factura", f, m, v, pagada: !!(mk || mv || fa), manual: !!mk, porFactura: !!fa, fecha: mk ? mk.fecha : mv ? mv.fecha : fa ? fa.fecha : null, por: mk ? mk.por : null, vence, dv: vence === null ? null : Math.round((vence - t0) / 864e5) });
+    out.push({ tipo: "factura", f, m, v, pagada: !!(mk || mv || fa), manual: !!mk, via: mk ? mk.via : null, porFactura: !!fa, fecha: mk ? mk.fecha : mv ? mv.fecha : fa ? fa.fecha : null, por: mk ? mk.por : null, vence, dv: vence === null ? null : Math.round((vence - t0) / 864e5) });
   });
   return out;
 }
@@ -5520,7 +5531,7 @@ function pagosPeriodoHTML() {
         <span class="pill green">✔ Pagada</span></div>`;
     }
     return `<div class="rowbar small" style="padding:6px 0;border-bottom:1px solid var(--line);align-items:center;gap:6px;flex-wrap:wrap">
-      <span class="n">🧾 <b>${esc(x.f.nombre)}</b> · ${money(x.v)}<div class="tiny mut">${x.manual ? `marcada como pagada${x.por ? " por " + esc(x.por) : ""}${x.fecha ? " el " + fmtDate(x.fecha) : ""}` : x.porFactura ? `le pasaste la factura al asesor${x.fecha ? " el " + fmtDate(x.fecha) : ""}` : `figura en tus gastos${x.fecha ? " del " + fmtDate(x.fecha) : ""}`}</div></span>
+      <span class="n">🧾 <b>${esc(x.f.nombre)}</b> · ${money(x.v)}<div class="tiny mut">${x.manual ? `${x.via === "asesor" ? "se la pasaste al asesor" : "marcada como pagada"}${x.por ? " por " + esc(x.por) : ""}${x.fecha ? " el " + fmtDate(x.fecha) : ""}` : x.porFactura ? `le pasaste la factura al asesor${x.fecha ? " el " + fmtDate(x.fecha) : ""}` : `figura en tus gastos${x.fecha ? " del " + fmtDate(x.fecha) : ""}`}</div></span>
       <span style="display:flex;gap:6px;align-items:center"><span class="pill green">✔ Pagada</span>${x.manual ? `<button class="btn sm" data-ppfacx="${esc(x.m)}|${esc(x.f.nombre)}" title="Desmarcar">↩︎</button>` : x.porFactura ? `<button class="btn sm" data-ppfacno="${esc(x.m)}|${esc(x.f.nombre)}">Todavía no la pagué</button>` : ""}</span></div>`;
   };
   const resumen = pend.length
